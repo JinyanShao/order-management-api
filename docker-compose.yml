@@ -2,26 +2,26 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: orders
-      POSTGRES_USER: orders
-      POSTGRES_PASSWORD: orders
+      POSTGRES_DB: ${POSTGRES_DB:-orders}
+      POSTGRES_USER: ${POSTGRES_USER:-orders}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-orders}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U orders -d orders"]
       interval: 5s
       timeout: 5s
       retries: 10
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
   api:
     build: .
     environment:
-      DATABASE_URL: postgresql+psycopg://orders:orders@postgres:5432/orders
-      JWT_SECRET_KEY: local-compose-secret-key-change-before-production
-      CORS_ORIGINS: '["http://localhost:3000"]'
-      TRUSTED_HOSTS: '["localhost","127.0.0.1"]'
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-orders}:${POSTGRES_PASSWORD:-orders}@postgres:5432/${POSTGRES_DB:-orders}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:3000"]}
+      TRUSTED_HOSTS: ${TRUSTED_HOSTS:-["localhost","127.0.0.1"]}
     depends_on:
       postgres:
         condition: service_healthy
@@ -38,7 +38,7 @@ services:
       retries: 5
       start_period: 10s
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
 
 volumes:
   postgres_data:

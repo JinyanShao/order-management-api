@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="330" viewBox="0 0 920 330" role="img" aria-label="Demo verification response">
+  <rect width="920" height="330" fill="#0f172a" rx="12"/>
+  <circle cx="30" cy="30" r="8" fill="#fb7185"/><circle cx="56" cy="30" r="8" fill="#fbbf24"/><circle cx="82" cy="30" r="8" fill="#4ade80"/>
+  <text x="30" y="76" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">$ ./scripts/verify-demo.sh</text>
+  <text x="30" y="115" fill="#86efac" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">Demo verification passed</text>
+  <text x="30" y="160" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">{</text>
+  <text x="54" y="194" fill="#7dd3fc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">&quot;order_status&quot;: &quot;confirmed&quot;,</text>
+  <text x="54" y="228" fill="#7dd3fc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">&quot;order_total_cents&quot;: 5000,</text>
+  <text x="54" y="262" fill="#7dd3fc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">&quot;remaining_stock&quot;: 10</text>
+  <text x="30" y="296" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">}</text>
+</svg>

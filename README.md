@@ -1,5 +1,8 @@
 # Order Management API
 
+A multi-tenant business operations backend that protects order and inventory workflows from
+duplicate requests, invalid state changes and concurrent updates.
+
 [![CI](https://github.com/JinyanShao/order-management-api/actions/workflows/ci.yml/badge.svg)](https://github.com/JinyanShao/order-management-api/actions/workflows/ci.yml)
 ![Coverage](https://img.shields.io/badge/coverage-%E2%89%A590%25-brightgreen)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
@@ -7,8 +10,55 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
-A multi-tenant order operations backend that turns business workflows into reliable, observable,
-and automatable software.
+## What this project demonstrates
+
+- Tenant-isolated business data
+- Role-based permissions
+- Transactional inventory changes
+- PostgreSQL row-level locking
+- Idempotent order creation
+- Optimistic concurrency control
+- Auditable state transitions
+- Automated unit, integration and concurrency tests
+
+## Architecture
+
+![Architecture diagram](docs/assets/architecture.svg)
+
+## Key workflow
+
+![Order confirmation sequence](docs/assets/order-confirmation.svg)
+
+## API and reliability evidence
+
+![Swagger UI preview](docs/assets/swagger-ui.svg)
+
+![Concurrent inventory test result](docs/assets/concurrency-test.svg)
+
+> The Swagger UI image reflects a local `/docs` verification of the current API. An Angular UI does
+> not yet exist in this repository, so no frontend screenshot is claimed.
+
+## Quick start
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+Open `http://localhost:8000/docs` for the interactive API and run
+`./scripts/verify-demo.sh` for the reproducible business-flow check. See
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for production configuration.
+
+## Current release
+
+✅ **Implemented and tested:** multi-tenancy, JWT authentication with rotating refresh tokens, RBAC,
+customers, products, transactional order lifecycle, stock restoration, row-level locking,
+idempotency, optimistic locking, audit logs, health/readiness checks and Docker-based local startup.
+
+🚧 **In progress:** production deployment hardening and expanded operational verification.
+
+📋 **Planned:** exceptions, reservations, automation, analytics, webhooks and a worker/outbox are
+roadmap items only; they are not part of the current running API.
 
 ## 1. Project overview
 
@@ -54,7 +104,7 @@ provides atomic inventory deduction, inventory restoration on cancellation, stat
 validation and server-side amount calculation. The next version adds operational depth to this
 reliable core rather than replacing it.
 
-## 4. Architecture
+## 4. Current release architecture
 
 The service follows a router → service → repository flow:
 
@@ -88,7 +138,7 @@ src/order_api/
 └── main.py
 ```
 
-### V2 modular monolith
+### 📋 Planned V2 modular monolith — not implemented
 
 V2 remains a modular monolith. It is organized by business capability so related HTTP contracts,
 business rules and persistence code evolve together without introducing distributed-system
@@ -130,7 +180,7 @@ database outbox, and workers claim batches with `FOR UPDATE SKIP LOCKED` before 
 Docker Compose runs the API, worker and PostgreSQL as three processes. V2 does not require Redis,
 Celery or a separate message broker, and it does not split the application into microservices.
 
-### V2 key business workflows
+### 📋 Planned V2 workflows — not implemented
 
 Order creation validates all tenant-scoped references and calculates monetary values before any
 reservation is accepted:
@@ -206,6 +256,8 @@ delete policies. Money is represented as integer cents.
 
 ## 6. Order state machine
 
+![Order state machine](docs/assets/order-state-machine.svg)
+
 ```text
 draft ──► confirmed ──► processing ──► shipped
   │           │              │
@@ -233,7 +285,7 @@ draft ──► confirmed ──► processing ──► shipped
 RBAC does not replace tenant filtering: every business query independently applies the current
 user's `organization_id`.
 
-### V2 authorization expansion
+### 📋 Planned V2 authorization expansion — not implemented
 
 V2 keeps the existing roles and adds explicit permissions for the new operational capabilities:
 
@@ -330,6 +382,16 @@ docker compose ps
 docker compose logs -f api
 ```
 
+For production configuration, rollout, rollback and operational checks, see
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The included demo can be run repeatedly after startup:
+
+```bash
+./scripts/verify-demo.sh
+```
+
+It creates an isolated tenant and verifies a confirmed CHF 50.00 order reduces stock from 12 to
+10. Full sample data, expected output and the API result screenshot are in [docs/DEMO.md](docs/DEMO.md).
+
 Compose contains only `api` and `postgres`. Both have health checks, PostgreSQL uses the persistent
 `postgres_data` volume, and the API runs as the non-root `order-api` user.
 
@@ -355,7 +417,7 @@ ruff format --check src tests
 The suite covers unit, integration and concurrent confirmation behavior. Current measured coverage
 is above the enforced 90% threshold.
 
-### V2 testing standard
+### 📋 Planned V2 testing standard — not implemented
 
 V2 completion is measured by verified business behavior rather than endpoint count. Its required
 test scenarios include:

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="390" viewBox="0 0 1000 390" role="img" aria-label="Order confirmation sequence diagram">
+ <style>text{font-family:Arial,sans-serif;fill:#1e293b}.h{font-size:17px;font-weight:700}.t{font-size:14px}.line{stroke:#94a3b8;stroke-dasharray:5 5}.msg{stroke:#2563eb;stroke-width:2;marker-end:url(#a)}.ret{stroke:#10b981;stroke-width:2;stroke-dasharray:6 4;marker-end:url(#g)}</style><defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="#2563eb"/></marker><marker id="g" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="#10b981"/></marker></defs>
+ <rect width="1000" height="390" rx="18" fill="#f8fafc"/><text x="35" y="36" class="h">Order confirmation: stock is checked and deducted in one database transaction</text>
+ <text x="95" y="82" class="h">Client</text><text x="365" y="82" class="h">API / Service</text><text x="700" y="82" class="h">PostgreSQL</text><path d="M130 100V350M430 100V350M765 100V350" class="line"/>
+ <path d="M135 130H425" class="msg"/><text x="210" y="120" class="t">POST /orders/{id}/confirm + version</text>
+ <path d="M435 185H760" class="msg"/><text x="495" y="175" class="t">lock order and product rows</text>
+ <path d="M760 235H435" class="ret"/><text x="515" y="225" class="t">validate stock, update inventory, audit</text>
+ <path d="M435 290H760" class="msg"/><text x="570" y="280" class="t">COMMIT</text>
+ <path d="M425 335H135" class="ret"/><text x="235" y="325" class="t">200 confirmed order / 409 conflict</text>
+</svg>
