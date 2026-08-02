@@ -8,3 +8,4 @@ htmlcov/
 .venv/
 dist/
 *.egg-info/
+.DS_Store
