@@ -1,90 +1,67 @@
 # Order Management API
 
-A multi-tenant API for managing customers, products, inventory, and order lifecycles with PostgreSQL-backed consistency controls.
+A multi-tenant API for customers, products, inventory, and order lifecycles backed by PostgreSQL.
 
 [![CI](https://github.com/JinyanShao/order-management-api/actions/workflows/ci.yml/badge.svg)](https://github.com/JinyanShao/order-management-api/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
-## Overview
+## Core Workflow
 
-The service exposes a versioned REST API for organization-scoped users, customers, products, stock, orders, and audit records. It is built with FastAPI, SQLAlchemy, Alembic, and PostgreSQL.
+```text
+Create draft order → Confirm → Process → Ship
+                     └──────────────────→ Cancel
+```
 
-Order confirmation is treated as a business transaction rather than a field update: it validates the order state and version, locks the affected product rows, validates stock, deducts inventory, records an audit event, and commits the result together.
+Orders are created in `draft`. Confirmation validates the order, deducts inventory in the same database transaction, and writes an audit record. Cancellation restores stock only for orders that were `confirmed` or `processing`.
 
-## Engineering Highlights
+## Reliability Guarantees
 
-- Organization-scoped queries and role-based authorization for owner, manager, staff, and viewer roles.
-- Explicit order-state transitions with server-calculated monetary totals in integer cents.
-- PostgreSQL `SELECT ... FOR UPDATE` locks for inventory-sensitive confirmations, cancellations, and stock adjustments.
-- Optimistic concurrency control for order mutations through an explicit `version` field.
-- Idempotent order creation scoped to the authenticated user and organization.
-- Audit records for order creation, order changes and transitions, and stock adjustments.
-- PostgreSQL-backed integration and concurrency tests, with a 90% coverage gate in CI.
+- Inventory changes during confirmation, cancellation, and stock adjustment use PostgreSQL row locks.
+- The confirmation transaction validates stock before deduction; a failed validation is not committed.
+- Order mutations use an explicit `version`, so stale writes return `OPTIMISTIC_LOCK_CONFLICT`.
+- `POST /api/v1/orders` requires an `Idempotency-Key`; retries with the same scoped key and payload return the original order.
+- Business records are scoped to the authenticated user's organization.
+- Order changes and stock adjustments create tenant-scoped audit records.
 
 ## Architecture
 
 ![Architecture diagram](docs/assets/architecture.svg)
 
-HTTP routers handle request parsing and dependency injection. Services enforce authorization-sensitive business rules and own transaction commits. Repositories provide organization-scoped persistence operations and row-locking queries. PostgreSQL is the system of record.
+```text
+Router → Service → Repository → PostgreSQL
+```
 
-See [Architecture](docs/ARCHITECTURE.md) for layer responsibilities and transaction boundaries.
+Routers parse requests and apply dependencies. Services enforce business rules and commit complete operations. Repositories provide organization-scoped queries, pagination, and row-locking operations.
 
-## Order Lifecycle
+More detail: [Architecture](docs/ARCHITECTURE.md).
+
+## Order State Machine
 
 ![Order state machine](docs/assets/order-state-machine.svg)
 
-```text
-draft ──► confirmed ──► processing ──► shipped
-  │           │              │
-  └───────────┴──────────────┴──────► cancelled
-```
-
-- Draft orders can be updated, have items changed, or be deleted.
+- A draft order may be changed, have items added or removed, or be deleted.
 - Only a non-empty draft can be confirmed.
-- Confirmed orders can move to `processing`; processing orders can move to `shipped`.
-- Draft, confirmed, and processing orders can be cancelled. Cancellation restores stock only when the prior state was confirmed or processing.
-- Shipped orders cannot be cancelled.
+- `confirmed → processing → shipped` is the normal fulfillment path.
+- `draft`, `confirmed`, and `processing` can transition to `cancelled`; `shipped` cannot.
 
-All order updates and transitions require the caller's current `version`. A stale version returns `OPTIMISTIC_LOCK_CONFLICT`.
+## Concurrency and Idempotency
 
-## Transactions and Concurrency
-
-The order service locks the order row before validating a transition. When confirmation or cancellation changes inventory, it also locks the associated product rows in ascending product-ID order.
+During an inventory-changing transition, the service locks the order and then locks product rows in ascending product-ID order.
 
 ```text
-Confirm draft order
-    |
-    v
-Lock order row and validate state/version
-    |
-    v
-Lock affected product rows
-    |
-    v
-Validate available stock
-    |
-    v
-Deduct stock, update order state/version, write audit record
-    |
-    v
-Commit transaction
+Lock order → validate state/version → lock products → validate stock
+    → update inventory and order → write audit record → commit
 ```
 
-If stock validation fails, the transaction is not committed and no stock is deducted. The integration suite runs two confirmations concurrently against limited stock and verifies that exactly one succeeds and inventory never becomes negative.
+Two confirmations competing for insufficient stock cannot both succeed. The PostgreSQL integration suite verifies that exactly one confirmation succeeds and available inventory does not become negative.
 
-## Idempotency
-
-`POST /api/v1/orders` requires an `Idempotency-Key` header. The service stores the key with a SHA-256 hash of the request payload and scopes the record to the current organization and user.
-
-- Repeating the same request with the same key returns the original order.
-- Reusing a key with a different payload returns `IDEMPOTENCY_CONFLICT`.
-- A uniqueness constraint also handles concurrent attempts to create the same scoped key.
+For order creation, idempotency records are scoped to `organization_id`, `user_id`, and `Idempotency-Key`. The request payload is hashed: an identical retry returns the existing order, while reusing the key with a different payload returns `IDEMPOTENCY_CONFLICT`.
 
 ## Multi-Tenancy and Authorization
 
-The authenticated access token resolves to an active user and its `organization_id`. Resource repositories filter reads and lists by that organization; direct lookups return `RESOURCE_NOT_FOUND` when an object belongs to another organization. Role checks then restrict allowed operations.
+Bearer-token authentication resolves an active user and organization. Repository queries filter by that organization; cross-tenant objects are returned as `RESOURCE_NOT_FOUND`. Role checks apply after the tenant boundary is established.
 
 | Operation | Owner | Manager | Staff | Viewer |
 |---|:---:|:---:|:---:|:---:|
@@ -94,66 +71,66 @@ The authenticated access token resolves to an active user and its `organization_
 | Create or update customers | ✓ | ✓ | ✓ |  |
 | Create or modify orders | ✓ | ✓ | ✓ |  |
 | Delete draft orders | ✓ | ✓ |  |  |
-| View tenant-scoped data and audit logs | ✓ | ✓ | ✓ | ✓ |
+| View tenant data and audit logs | ✓ | ✓ | ✓ | ✓ |
 
-When a user role or active status change could remove ownership, the service locks the active owner rows and rejects any change that would leave an organization without an active owner.
+Owner changes lock active owner rows and reject a change that would leave an organization with no active owner.
 
-## API Overview
+## API
 
-All business endpoints are under `/api/v1`; the generated OpenAPI UI is available at `/docs`.
+All business endpoints are under `/api/v1`; generated OpenAPI documentation is served at `/docs`.
 
 | Area | Operations |
 |---|---|
-| Health | `GET /health`, `GET /ready` |
 | Authentication | Register, login, refresh, logout, current user |
 | Users | List, create, retrieve, update, deactivate |
 | Customers | List, create, retrieve, update, delete |
 | Products | List, create, retrieve, update, deactivate, adjust stock |
 | Orders | List, create, retrieve, update, delete draft, manage items |
-| Order transitions | Confirm, start processing, ship, cancel |
-| Audit | List tenant audit records and order audit records |
+| Transitions | Confirm, start processing, ship, cancel |
+| Audit | List tenant and order audit records |
+| Health | `GET /health`, `GET /ready` |
 
-List endpoints use bounded pagination (`page_size` up to 100), supported sort fields, optional search, and date filters. Application errors use a consistent JSON envelope and responses include `X-Request-ID`.
+List endpoints use bounded pagination (`page_size` up to 100), supported sort fields, optional search, and date filters. Errors use a consistent JSON envelope and every response includes `X-Request-ID`.
 
 ![Swagger UI preview](docs/assets/swagger-ui.svg)
 
-## Getting Started
+## Run Locally
 
-### Prerequisites
-
-- Docker with Docker Compose
-- A `.env` file with a `JWT_SECRET_KEY` of at least 32 characters
-
-### Run locally
+Docker Compose is the supported local path. Copy the example environment file, set a `JWT_SECRET_KEY` of at least 32 characters, then start the stack:
 
 ```bash
 cp .env.example .env
 docker compose up --build -d
+curl --fail --show-error http://localhost:8000/ready
 ```
 
-The API applies Alembic migrations before Uvicorn starts. Check readiness and open the OpenAPI UI:
+The API container applies Alembic migrations before Uvicorn starts. Open `http://localhost:8000/docs` after readiness succeeds. Set `API_PORT` and `POSTGRES_PORT` when the default host ports are unavailable.
+
+Deployment configuration and upgrade considerations: [Deployment](docs/DEPLOYMENT.md).
+
+## Example Request
+
+After registering, creating a customer and product, create a draft order with an idempotency key. Replace the placeholder IDs and token with values returned by the API.
 
 ```bash
-curl --fail --show-error http://localhost:8000/ready
-open http://localhost:8000/docs
+curl -X POST http://localhost:8000/api/v1/orders \
+  -H 'Authorization: Bearer <access-token>' \
+  -H 'Idempotency-Key: order-2026-0001' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "customer_id": "<customer-id>",
+    "currency": "CHF",
+    "items": [{"product_id": "<product-id>", "quantity": 2}]
+  }'
 ```
 
-Use `API_PORT` and `POSTGRES_PORT` to change host ports when necessary. See [Deployment](docs/DEPLOYMENT.md) for configuration, upgrade, and operational guidance.
+Run [the demo](docs/DEMO.md) for the complete reproducible flow: registration, authentication, customer and product creation, idempotent order creation, confirmation, and stock verification.
 
 ## Testing
 
-CI runs Ruff checks, applies and validates Alembic migrations against PostgreSQL 16, then runs the test suite with a 90% coverage threshold.
+The test suite uses PostgreSQL. It covers unit-level security and domain rules; API integration for authentication, RBAC, tenant isolation, pagination, errors, and audit data; and concurrent refresh-token and inventory-confirmation cases.
 
-The tests cover:
-
-- password hashing, JWT issuer/audience validation, and token type/expiry checks;
-- registration rollback, refresh-token rotation, logout, and concurrent refresh-token use;
-- authentication, RBAC, tenant isolation, pagination, filtering, and API error responses;
-- order state guards, totals, draft-only edits, audit records, idempotency, and optimistic locking;
-- transaction rollback for insufficient stock; and
-- concurrent confirmation with constrained inventory.
-
-Run the suite against a PostgreSQL database whose name ends in `_test`:
+CI runs Ruff, `alembic upgrade head`, `alembic check`, and pytest with a 90% coverage threshold.
 
 ```bash
 export DATABASE_URL=postgresql+psycopg://orders:orders@localhost:5432/orders_test
@@ -165,30 +142,45 @@ ruff format --check src tests
 
 ![Concurrent inventory test result](docs/assets/concurrency-test.svg)
 
-## Security
+## Operational Concerns
 
-- Passwords are stored with Argon2 hashes.
-- Access tokens are signed JWTs with expiry, issuer, audience, type, subject, and `jti` claims.
-- Refresh tokens are random opaque values; only SHA-256 digests are persisted, and a token is revoked when it is refreshed.
-- Authentication responses do not disclose whether a user or organization exists.
-- CORS and trusted-host policies are configured through environment variables.
-- Structured request logs omit request bodies, passwords, and tokens.
+- `/health` reports process health; `/ready` also checks database access.
+- Alembic manages schema changes and runs before the API process in Docker.
+- Structured request logs include request IDs and omit request bodies, passwords, and tokens.
+- Passwords use Argon2. Access tokens validate issuer, audience, expiry, type, subject, and `jti`; persisted refresh tokens are SHA-256 digests.
+- CORS and trusted-host policies are explicit environment settings.
+
+## Repository Structure
+
+```text
+src/order_api/
+├── api/           versioned routers and request dependencies
+├── core/          configuration, database, security, errors, logging
+├── models/        SQLAlchemy models
+├── repositories/  tenant-scoped queries and locks
+├── schemas/       request and response models
+├── services/      order, authentication, and resource workflows
+└── main.py
+```
 
 ## Limitations
 
-- The Compose setup runs one API process and one PostgreSQL instance; it does not provide multi-region deployment or high availability.
+- Compose runs one API process and one PostgreSQL instance; it does not provide high availability or multi-region operation.
 - There is no frontend, background worker, message broker, webhook delivery, or external identity-provider integration.
-- Inventory is deducted at confirmation; expiring inventory reservations are not implemented.
-- Expired refresh tokens and idempotency records are not removed by a scheduled cleanup task.
-- Pagination uses offsets and is not optimized for very large result sets.
-- Application-level request-body size limits are not configured.
+- Inventory is deducted at confirmation; expiring inventory reservations are not available.
+- Expired refresh tokens and idempotency records are not removed by a scheduled task.
+- Offset pagination and application-level request-body limits have not been extended for high-volume traffic.
+
+## Future Work
+
+Possible next areas include inventory reservations, background processing, webhook delivery, and operational exception handling. These are not part of the current API; see [V2 design notes](docs/v2-design.md).
 
 ## Documentation
 
-- [Architecture](docs/ARCHITECTURE.md) — current layers, request path, and transaction boundaries.
-- [Demo](docs/DEMO.md) — repeatable API workflow and expected result.
-- [Deployment](docs/DEPLOYMENT.md) — configuration, Compose operation, upgrades, and rollback considerations.
-- [Roadmap](docs/ROADMAP.md) — possible future work that is not part of the current API.
+- [Architecture](docs/ARCHITECTURE.md) — current layers and transaction boundaries.
+- [Demo](docs/DEMO.md) — repeatable end-to-end API flow.
+- [Deployment](docs/DEPLOYMENT.md) — configuration and Compose operation.
+- [V2 design notes](docs/v2-design.md) — future design directions.
 - [Contributing](CONTRIBUTING.md) — local checks and contribution conventions.
 
 ## License
