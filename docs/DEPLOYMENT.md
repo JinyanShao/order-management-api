@@ -1,8 +1,8 @@
-# Deployment guide
+# Deployment
 
-This API requires PostgreSQL 16 and a secret of at least 32 characters. Docker Compose is the
-recommended deployment path because it runs migrations before starting Uvicorn and includes health
-checks for both services.
+This API requires PostgreSQL 16 and a JWT secret of at least 32 characters. Docker Compose is the
+supported local startup path. It runs migrations before starting Uvicorn and configures health
+checks for the API and PostgreSQL services.
 
 ## 1. Prepare configuration
 
@@ -14,9 +14,9 @@ cp .env.example .env
 python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
 ```
 
-Set the generated value as `JWT_SECRET_KEY`, then set a strong `POSTGRES_PASSWORD`. For a public
-deployment also set `TRUSTED_HOSTS` to the actual host names and `CORS_ORIGINS` to the browser
-origins that may call the API. Both values are JSON lists.
+Set the generated value as `JWT_SECRET_KEY`, then set a strong `POSTGRES_PASSWORD`. When exposing
+the API beyond local development, set `TRUSTED_HOSTS` to the actual host names and `CORS_ORIGINS`
+to the browser origins that may call the API. Both values are JSON lists.
 
 ```dotenv
 POSTGRES_PASSWORD=replace-with-a-unique-database-password
@@ -37,7 +37,7 @@ curl --fail --show-error http://localhost:8000/ready
 `/health` reports whether the HTTP process is alive; `/ready` also verifies database access. The
 OpenAPI interface is available at `http://localhost:8000/docs`.
 
-## 3. Upgrade and rollback
+## 3. Upgrade and rollback considerations
 
 For an application upgrade, pull the intended revision and rebuild:
 
@@ -47,10 +47,10 @@ docker compose up --build -d
 docker compose logs --tail=100 api
 ```
 
-Alembic applies forward migrations when the API container starts. Take a tested PostgreSQL backup
-before any release containing a migration. A source-code rollback is safe only when the new schema
-remains compatible; otherwise restore the database backup as well. Do not delete the named
-`postgres_data` volume during a normal stop:
+Alembic applies forward migrations when the API container starts. Take and test a PostgreSQL backup
+before deploying a revision containing a migration. A source-code rollback is safe only when the
+new schema remains compatible; otherwise restore the database backup as well. Do not delete the
+named `postgres_data` volume during a normal stop:
 
 ```bash
 docker compose down

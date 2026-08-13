@@ -1,9 +1,8 @@
-# Reproducible demo and acceptance check
+# Reproducible demo
 
-The demo creates an isolated organization, customer, product and draft order, then confirms the
-order. Confirmation deducts inventory atomically. It is safe to run repeatedly because every run
-uses a timestamped organization slug. It waits up to 30 seconds for the API health check during
-container startup.
+The demo creates an isolated organization, customer, product, and draft order, then confirms the
+order. Confirmation deducts inventory in one transaction. Each run uses a timestamped organization
+slug, so it can be run repeatedly. The script waits up to 30 seconds for the API health check.
 
 ## Prerequisites
 
@@ -33,9 +32,9 @@ For a machine-checkable acceptance run, use:
 ```
 
 The command exits non-zero unless the service is healthy, the order is confirmed, the server-side
-total is CHF 50.00 (5000 cents), and stock falls from 12 to 10. This covers registration,
-authentication, customer/product creation, order creation and the transactional stock
-deduction path.
+total is CHF 50.00 (5000 cents), and stock falls from 12 to 10. It exercises registration,
+authentication, customer and product creation, idempotent order creation, and transactional stock
+deduction.
 
 ## API screenshot
 
