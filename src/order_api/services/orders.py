@@ -142,7 +142,7 @@ def create_order(db: Session, payload: OrderCreate, user: User, key: str) -> Ord
         record = find_idempotency_record(db, user.organization_id, user.id, key)
         if record and record.request_hash == request_hash:
             return get_order(db, record.order_id, user)
-        raise AppError("IDEMPOTENCY_CONFLICT", "Idempotency conflict.", status_code=409) from None
+        raise
 
 
 def transition_order(

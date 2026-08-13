@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import jwt
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from order_api.core.config import get_settings
 from order_api.core.exceptions import AppError
@@ -16,6 +17,7 @@ from order_api.core.security import (
     verify_password,
 )
 from order_api.models import OrderStatus
+from order_api.services import orders
 from order_api.services.orders import check_version, ensure_draft, recalculate
 
 
@@ -115,3 +117,48 @@ def test_order_amount_and_state_guards():
     with pytest.raises(AppError) as state_error:
         ensure_draft(order)
     assert state_error.value.code == "INVALID_ORDER_TRANSITION"
+
+
+def test_create_order_does_not_reclassify_unrelated_integrity_errors(monkeypatch):
+    user = SimpleNamespace(id=uuid.uuid4(), organization_id=uuid.uuid4())
+    customer_id = uuid.uuid4()
+    product_id = uuid.uuid4()
+    payload = SimpleNamespace(
+        customer_id=customer_id,
+        currency="CHF",
+        items=[SimpleNamespace(product_id=product_id, quantity=1)],
+        model_dump=lambda **_: {
+            "customer_id": str(customer_id),
+            "currency": "CHF",
+            "items": [{"product_id": str(product_id), "quantity": 1}],
+        },
+    )
+
+    class FailingSession:
+        def __init__(self):
+            self.rolled_back = False
+
+        def add(self, _obj):
+            pass
+
+        def flush(self):
+            pass
+
+        def commit(self):
+            raise IntegrityError("INSERT", {}, Exception("unrelated constraint"))
+
+        def rollback(self):
+            self.rolled_back = True
+
+    session = FailingSession()
+    monkeypatch.setattr(orders, "find_idempotency_record", lambda *_: None)
+    monkeypatch.setattr(orders, "find_customer", lambda *_: SimpleNamespace(id=customer_id))
+    monkeypatch.setattr(
+        orders,
+        "product_for_item",
+        lambda *_: SimpleNamespace(id=product_id, unit_price_cents=500),
+    )
+
+    with pytest.raises(IntegrityError):
+        orders.create_order(session, payload, user, "same-key")
+    assert session.rolled_back
