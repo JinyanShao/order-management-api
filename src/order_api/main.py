@@ -1,5 +1,8 @@
+from pathlib import Path
+
 from fastapi import Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -38,6 +41,11 @@ app.add_exception_handler(IntegrityError, integrity_error_handler)
 app.add_exception_handler(StarletteHTTPException, http_error_handler)
 app.add_exception_handler(Exception, unexpected_error_handler)
 app.include_router(router, prefix="/api/v1")
+
+
+@app.get("/demo", include_in_schema=False)
+def demo():
+    return FileResponse(Path(__file__).parent / "static" / "demo.html")
 
 
 @app.get("/health", tags=["health"])

@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#102a43" />
+    <title>Order Control — Live Demo</title>
+    <style>
+      :root {
+        --ink: #102a43;
+        --muted: #627d98;
+        --line: #d9e2ec;
+        --paper: #f8fafc;
+        --card: #ffffff;
+        --signal: #d64528;
+        --signal-dark: #a9321e;
+        --good: #17755b;
+        --good-tint: #e5f5ee;
+        --warn: #9c6c14;
+        --shadow: 0 18px 45px rgba(16, 42, 67, 0.1);
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        color: var(--ink);
+        background:
+          linear-gradient(90deg, rgba(16, 42, 67, 0.035) 1px, transparent 1px) 0 0 / 28px 28px,
+          var(--paper);
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      .page { max-width: 1120px; margin: 0 auto; padding: 48px 28px 72px; }
+
+      .masthead {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 32px;
+        padding-bottom: 32px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .eyebrow, .label {
+        color: var(--muted);
+        font: 700 0.72rem/1.2 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+
+      h1 {
+        margin: 10px 0 8px;
+        max-width: 680px;
+        font-size: clamp(2.2rem, 5vw, 4.25rem);
+        line-height: 0.95;
+        letter-spacing: -0.06em;
+      }
+
+      .lede { max-width: 650px; margin: 0; color: var(--muted); font-size: 1.04rem; line-height: 1.55; }
+
+      .live {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        flex: 0 0 auto;
+        padding: 9px 12px;
+        border: 1px solid #bfe4d4;
+        background: var(--good-tint);
+        color: var(--good);
+        border-radius: 999px;
+        font-size: 0.82rem;
+        font-weight: 750;
+      }
+
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+      .control { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.8fr); gap: 24px; margin-top: 32px; }
+
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        box-shadow: var(--shadow);
+      }
+
+      .run-card { padding: 28px; }
+      h2 { margin: 8px 0 10px; font-size: 1.45rem; letter-spacing: -0.03em; }
+      .copy { margin: 0; color: var(--muted); line-height: 1.55; }
+
+      .workflow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 30px 0; }
+      .step { position: relative; min-height: 94px; padding: 0 16px 0 0; }
+      .step:not(:last-child)::after {
+        position: absolute;
+        top: 16px;
+        left: 28px;
+        right: 0;
+        height: 1px;
+        background: var(--line);
+        content: "";
+      }
+      .step-index {
+        position: relative;
+        z-index: 1;
+        display: grid;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        border: 1px solid var(--line);
+        border-radius: 50%;
+        background: var(--card);
+        color: var(--muted);
+        font: 700 0.76rem ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      .step.done .step-index { border-color: var(--good); background: var(--good); color: white; }
+      .step-name { display: block; margin-top: 11px; font-size: 0.82rem; font-weight: 750; }
+      .step-note { display: block; margin-top: 3px; color: var(--muted); font-size: 0.74rem; line-height: 1.35; }
+
+      button {
+        border: 0;
+        border-radius: 4px;
+        padding: 13px 17px;
+        background: var(--signal);
+        color: white;
+        cursor: pointer;
+        font: 750 0.94rem/1 Inter, ui-sans-serif, system-ui, sans-serif;
+        box-shadow: 0 7px 0 var(--signal-dark);
+        transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
+      }
+      button:hover { background: #bf3920; transform: translateY(-2px); box-shadow: 0 9px 0 var(--signal-dark); }
+      button:active { transform: translateY(4px); box-shadow: 0 3px 0 var(--signal-dark); }
+      button:disabled { cursor: wait; opacity: 0.65; transform: none; box-shadow: 0 4px 0 #9fb3c8; }
+
+      .hint { margin: 18px 0 0; color: var(--muted); font-size: 0.81rem; }
+      code { padding: 2px 5px; background: #edf2f7; border-radius: 3px; color: #243b53; }
+
+      .side-card { padding: 24px; }
+      .metric { padding: 18px 0; border-bottom: 1px solid var(--line); }
+      .metric:last-child { border-bottom: 0; }
+      .metric-value { display: block; margin-top: 6px; font: 750 1.55rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: -0.06em; }
+      .metric-value.pending { color: var(--muted); font-size: 1rem; letter-spacing: 0; }
+      .metric-value.good { color: var(--good); }
+
+      .result { display: none; margin-top: 24px; padding: 26px 28px; }
+      .result.visible { display: block; }
+      .result-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; }
+      .order-status { display: inline-flex; margin-top: 12px; padding: 6px 9px; background: var(--good-tint); color: var(--good); font: 750 0.76rem ui-monospace, monospace; letter-spacing: 0.06em; text-transform: uppercase; }
+      .stock-change { display: flex; align-items: baseline; gap: 12px; margin-top: 16px; }
+      .stock-change strong { font: 750 clamp(2.4rem, 6vw, 4rem)/0.9 ui-monospace, monospace; letter-spacing: -0.1em; }
+      .stock-change span { color: var(--muted); font-size: 0.88rem; }
+      .log { margin: 8px 0 0; padding: 0; list-style: none; border-left: 2px solid var(--line); }
+      .log li { position: relative; padding: 0 0 14px 18px; color: var(--muted); font-size: 0.86rem; line-height: 1.45; }
+      .log li::before { position: absolute; left: -6px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--good); content: ""; }
+      .log code { word-break: break-all; }
+
+      .error { display: none; margin-top: 20px; border-left: 4px solid var(--signal); padding: 12px 14px; background: #fff2f0; color: #8b2717; font-size: 0.9rem; }
+      .error.visible { display: block; }
+
+      .foot { display: flex; justify-content: space-between; gap: 16px; margin-top: 30px; color: var(--muted); font-size: 0.8rem; }
+      a { color: inherit; font-weight: 700; }
+
+      @media (max-width: 760px) {
+        .page { padding: 30px 18px 48px; }
+        .masthead, .control, .result-grid { display: block; }
+        .live { margin-top: 22px; }
+        .side-card { margin-top: 18px; }
+        .workflow { grid-template-columns: repeat(2, 1fr); row-gap: 22px; }
+        .step:nth-child(2)::after { display: none; }
+        .foot { display: block; }
+        .foot p + p { margin-top: 10px; }
+      }
+
+      @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <header class="masthead">
+        <div>
+          <div class="eyebrow">Order Management API / Live workflow</div>
+          <h1>Control the handoff<br />from order to stock.</h1>
+          <p class="lede">Run one isolated order flow against the API. The workspace is created for this browser session and the result is committed through the same order transaction used by the API.</p>
+        </div>
+        <div class="live"><span class="dot"></span><span id="api-status">API ready</span></div>
+      </header>
+
+      <section class="control" aria-labelledby="run-title">
+        <div class="card run-card">
+          <div class="label">Workflow 01</div>
+          <h2 id="run-title">Confirm a two-unit order</h2>
+          <p class="copy">The run creates a tenant, customer, and product with 12 units in stock. It then creates a draft order for two units and confirms it.</p>
+          <div class="workflow" aria-label="Order flow">
+            <div class="step" data-step="0"><span class="step-index">01</span><span class="step-name">Register</span><span class="step-note">Create tenant</span></div>
+            <div class="step" data-step="1"><span class="step-index">02</span><span class="step-name">Prepare</span><span class="step-note">Customer + stock</span></div>
+            <div class="step" data-step="2"><span class="step-index">03</span><span class="step-name">Draft</span><span class="step-note">Idempotent create</span></div>
+            <div class="step" data-step="3"><span class="step-index">04</span><span class="step-name">Confirm</span><span class="step-note">Lock + deduct</span></div>
+          </div>
+          <button id="run-demo" type="button">Run order workflow</button>
+          <p class="hint">Each run uses a new tenant and <code>Idempotency-Key</code>. No sample order is shared between visitors.</p>
+          <div id="error" class="error" role="alert"></div>
+        </div>
+
+        <aside class="card side-card" aria-label="Run summary">
+          <div class="label">Transaction view</div>
+          <div class="metric"><span class="label">Order state</span><span id="state" class="metric-value pending">Waiting</span></div>
+          <div class="metric"><span class="label">Total</span><span id="total" class="metric-value pending">—</span></div>
+          <div class="metric"><span class="label">Inventory</span><span id="inventory" class="metric-value pending">12 units expected</span></div>
+        </aside>
+      </section>
+
+      <section id="result" class="card result" aria-live="polite">
+        <div class="result-grid">
+          <div>
+            <div class="label">Committed result</div>
+            <h2>Order accepted and confirmed</h2>
+            <span id="confirmed-state" class="order-status">Confirmed</span>
+            <div class="stock-change"><strong id="stock-value">10</strong><span>units remain<br />from an opening stock of 12</span></div>
+          </div>
+          <div>
+            <div class="label">API trace</div>
+            <ul id="trace" class="log"></ul>
+          </div>
+        </div>
+      </section>
+
+      <footer class="foot">
+        <p>Explore every endpoint in <a href="/docs">OpenAPI documentation</a>.</p>
+        <p>Health: <a href="/ready">/ready</a> · <a href="/health">/health</a></p>
+      </footer>
+    </main>
+
+    <script>
+      const button = document.querySelector("#run-demo");
+      const error = document.querySelector("#error");
+      const result = document.querySelector("#result");
+      const trace = document.querySelector("#trace");
+      const steps = [...document.querySelectorAll(".step")];
+      const state = document.querySelector("#state");
+      const total = document.querySelector("#total");
+      const inventory = document.querySelector("#inventory");
+
+      const runId = () => crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+
+      async function request(path, options = {}) {
+        const response = await fetch(path, {
+          ...options,
+          headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(body.error?.message || `Request failed with status ${response.status}.`);
+        }
+        return body;
+      }
+
+      function setStep(index) { steps.slice(0, index + 1).forEach((step) => step.classList.add("done")); }
+      function addTrace(label, detail) {
+        const item = document.createElement("li");
+        item.innerHTML = `<strong>${label}</strong><br /><code>${detail}</code>`;
+        trace.append(item);
+      }
+      function setMetric(element, value, good = false) {
+        element.textContent = value;
+        element.className = `metric-value${good ? " good" : ""}`;
+      }
+
+      async function runWorkflow() {
+        const id = runId();
+        const email = `owner+${id}@demo.example.com`;
+        const password = `Demo-${id}-Password-2026!`;
+        const slug = `demo-${id}`;
+        button.disabled = true;
+        button.textContent = "Running transaction…";
+        error.classList.remove("visible");
+        result.classList.remove("visible");
+        trace.replaceChildren();
+        steps.forEach((step) => step.classList.remove("done"));
+        setMetric(state, "Working");
+        setMetric(total, "—");
+        setMetric(inventory, "12 units opening");
+
+        try {
+          const tokens = await request("/api/v1/auth/register", {
+            method: "POST",
+            body: JSON.stringify({ organization_name: "Demo Operations", organization_slug: slug, email, password }),
+          });
+          const auth = { Authorization: `Bearer ${tokens.access_token}` };
+          setStep(0);
+          addTrace("Tenant created", slug);
+
+          const customer = await request("/api/v1/customers", {
+            method: "POST", headers: auth,
+            body: JSON.stringify({ name: "Helvetia Retail AG", country: "CH" }),
+          });
+          const product = await request("/api/v1/products", {
+            method: "POST", headers: auth,
+            body: JSON.stringify({ sku: `DEMO-${id}`, name: "Demo Widget", unit_price_cents: 2500, stock_quantity: 12 }),
+          });
+          setStep(1);
+          addTrace("Inventory created", `${product.sku}: ${product.stock_quantity} units`);
+
+          const order = await request("/api/v1/orders", {
+            method: "POST",
+            headers: { ...auth, "Idempotency-Key": `demo-order-${id}` },
+            body: JSON.stringify({ customer_id: customer.id, currency: "CHF", items: [{ product_id: product.id, quantity: 2 }] }),
+          });
+          setStep(2);
+          addTrace("Draft created", order.id);
+          setMetric(total, `CHF ${(order.total_amount_cents / 100).toFixed(2)}`);
+
+          const confirmed = await request(`/api/v1/orders/${order.id}/confirm`, {
+            method: "POST", headers: auth, body: JSON.stringify({ version: order.version }),
+          });
+          const stock = await request(`/api/v1/products/${product.id}`, { headers: auth });
+          setStep(3);
+          addTrace("Order confirmed", confirmed.id);
+          setMetric(state, confirmed.status, true);
+          setMetric(inventory, `${stock.stock_quantity} units`, true);
+          document.querySelector("#confirmed-state").textContent = confirmed.status;
+          document.querySelector("#stock-value").textContent = stock.stock_quantity;
+          result.classList.add("visible");
+        } catch (caught) {
+          setMetric(state, "Failed");
+          error.textContent = caught.message;
+          error.classList.add("visible");
+        } finally {
+          button.disabled = false;
+          button.textContent = "Run another order";
+        }
+      }
+
+      button.addEventListener("click", runWorkflow);
+    </script>
+  </body>
+</html>
