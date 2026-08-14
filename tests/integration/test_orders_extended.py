@@ -2,6 +2,13 @@ import concurrent.futures
 import threading
 import uuid
 
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+from order_api.core.database import SessionLocal
+from order_api.main import app
+from order_api.models import IdempotencyRecord, Order
+
 
 def create_customer_product(client, headers, *, sku, stock=10):
     customer = client.post(
@@ -141,3 +148,34 @@ def test_concurrent_confirmation_never_oversells(client, owner):
     assert failed.json()["error"]["code"] == "INSUFFICIENT_STOCK"
     remaining = client.get(f"/api/v1/products/{product['id']}", headers=owner).json()
     assert remaining["stock_quantity"] == 0
+
+
+def test_concurrent_order_creation_with_same_idempotency_key_returns_one_order(client, owner):
+    customer, product = create_customer_product(client, owner, sku="IDEMPOTENCY-CONCURRENT")
+    body = {
+        "customer_id": customer["id"],
+        "currency": "USD",
+        "items": [{"product_id": product["id"], "quantity": 1}],
+    }
+    headers = {**owner, "Idempotency-Key": "concurrent-same-key"}
+    barrier = threading.Barrier(2)
+
+    def create_with_independent_client():
+        with TestClient(app) as independent_client:
+            barrier.wait(timeout=5)
+            return independent_client.post("/api/v1/orders", json=body, headers=headers)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _: create_with_independent_client(), range(2)))
+
+    assert [response.status_code for response in responses] == [201, 201]
+    order_ids = {response.json()["id"] for response in responses}
+    assert len(order_ids) == 1
+
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(Order)) == 1
+        records = db.scalars(
+            select(IdempotencyRecord).where(IdempotencyRecord.key == "concurrent-same-key")
+        ).all()
+    assert len(records) == 1
+    assert str(records[0].order_id) == order_ids.pop()
