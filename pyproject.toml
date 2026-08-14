@@ -33,6 +33,9 @@ packages = ["src/order_api"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+  "alembic_schema: run the test against a schema created by Alembic migrations",
+]
 
 [tool.ruff]
 target-version = "py312"

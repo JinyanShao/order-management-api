@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 os.environ.setdefault(
     "DATABASE_URL", "postgresql+psycopg://orders:orders@localhost:5432/orders_test"
@@ -6,9 +7,12 @@ os.environ.setdefault(
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-with-at-least-32-characters")
 
 import pytest
+from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
+from alembic import command
 from order_api.core.database import Base, engine
 from order_api.main import app
 
@@ -19,10 +23,21 @@ if test_database_url.get_backend_name() == "postgresql" and not (
     raise RuntimeError("Tests require a PostgreSQL database whose name ends with '_test'")
 
 
+def rebuild_schema_from_migrations() -> None:
+    with engine.begin() as connection:
+        connection.execute(text("DROP SCHEMA public CASCADE"))
+        connection.execute(text("CREATE SCHEMA public"))
+    alembic_config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.upgrade(alembic_config, "head")
+
+
 @pytest.fixture(autouse=True)
-def clean_database():
-    Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
+def clean_database(request):
+    if request.node.get_closest_marker("alembic_schema"):
+        rebuild_schema_from_migrations()
+    else:
+        Base.metadata.drop_all(engine)
+        Base.metadata.create_all(engine)
     yield
     Base.metadata.drop_all(engine)
 
