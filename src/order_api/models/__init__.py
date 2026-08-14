@@ -80,8 +80,8 @@ class Product(TimestampMixin, Base):
     __tablename__ = "products"
     __table_args__ = (
         UniqueConstraint("organization_id", "sku"),
-        CheckConstraint("unit_price_cents >= 0"),
-        CheckConstraint("stock_quantity >= 0"),
+        CheckConstraint("unit_price_cents >= 0", name="products_unit_price_cents_check"),
+        CheckConstraint("stock_quantity >= 0", name="products_stock_quantity_check"),
     )
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -122,9 +122,9 @@ class OrderItem(Base):
     __tablename__ = "order_items"
     __table_args__ = (
         UniqueConstraint("order_id", "product_id"),
-        CheckConstraint("quantity > 0"),
-        CheckConstraint("unit_price_cents >= 0"),
-        CheckConstraint("line_total_cents >= 0"),
+        CheckConstraint("quantity > 0", name="order_items_quantity_check"),
+        CheckConstraint("unit_price_cents >= 0", name="order_items_unit_price_cents_check"),
+        CheckConstraint("line_total_cents >= 0", name="order_items_line_total_cents_check"),
     )
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     organization_id: Mapped[uuid.UUID] = mapped_column(
