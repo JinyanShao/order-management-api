@@ -140,7 +140,9 @@ ruff check src tests
 ruff format --check src tests
 ```
 
-![Concurrent inventory test result](docs/assets/concurrency-test.svg)
+![Concurrent confirmation scenario](docs/assets/concurrency-test.svg)
+
+Real test: [tests/integration/test_orders_extended.py](tests/integration/test_orders_extended.py)
 
 ## Operational Concerns
 
