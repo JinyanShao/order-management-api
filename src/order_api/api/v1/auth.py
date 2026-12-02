@@ -2,12 +2,13 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
 from order_api.api.dependencies import get_current_user
+from order_api.api.responses import AUTH_ERROR_RESPONSES
 from order_api.core.database import get_db
 from order_api.models import User
 from order_api.schemas import LoginRequest, RefreshRequest, RegisterRequest, TokenPair, UserOut
 from order_api.services import auth as service
 
-router = APIRouter(prefix="/auth", tags=["authentication"])
+router = APIRouter(prefix="/auth", tags=["authentication"], responses=AUTH_ERROR_RESPONSES)
 
 
 @router.post("/register", response_model=TokenPair, status_code=201)

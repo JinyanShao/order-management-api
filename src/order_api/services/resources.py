@@ -4,6 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from order_api.core.exceptions import conflict, not_found
+from order_api.core.limits import PG_INT_MAX
 from order_api.models import Customer, Product, User, UserRole
 from order_api.repositories.base import TenantRepository
 from order_api.repositories.order_repository import lock_products
@@ -107,13 +108,23 @@ def adjust_stock(
     obj = lock_products(db, [product_id], actor.organization_id).get(product_id)
     if obj is None:
         raise not_found("Product")
-    if obj.stock_quantity + payload.quantity_delta < 0:
+    new_stock_quantity = obj.stock_quantity + payload.quantity_delta
+    if new_stock_quantity < 0:
         raise conflict(
             "Stock cannot become negative.",
             {"available": obj.stock_quantity, "adjustment": payload.quantity_delta},
         )
+    if new_stock_quantity > PG_INT_MAX:
+        raise conflict(
+            "Stock cannot exceed the supported maximum.",
+            {
+                "available": obj.stock_quantity,
+                "adjustment": payload.quantity_delta,
+                "max": PG_INT_MAX,
+            },
+        )
     before = obj.stock_quantity
-    obj.stock_quantity += payload.quantity_delta
+    obj.stock_quantity = new_stock_quantity
     audit(
         db,
         actor,

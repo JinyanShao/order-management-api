@@ -9,6 +9,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from order_api.api.responses import error_response
 from order_api.api.v1.router import readiness, router
 from order_api.core.config import get_settings
 from order_api.core.database import get_db
@@ -53,7 +54,11 @@ def health():
     return {"status": "ok"}
 
 
-@app.get("/ready", tags=["health"])
+@app.get(
+    "/ready",
+    tags=["health"],
+    responses={503: error_response("Database unavailable")},
+)
 def ready(db: Session = Depends(get_db)):
     try:
         readiness(db)

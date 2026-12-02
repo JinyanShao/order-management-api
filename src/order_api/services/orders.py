@@ -1,12 +1,14 @@
 import hashlib
 import json
 import uuid
+from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from order_api.core.exceptions import AppError, not_found
+from order_api.core.exceptions import AppError, conflict, not_found
+from order_api.core.limits import PG_INT_MAX
 from order_api.models import (
     AuditLog,
     IdempotencyRecord,
@@ -72,9 +74,45 @@ def ensure_draft(order: Order) -> None:
         )
 
 
-def recalculate(order: Order) -> None:
-    order.total_amount_cents = sum(item.line_total_cents for item in order.items)
+def cap_order_int32(value: int, *, field: str) -> int:
+    if value > PG_INT_MAX:
+        raise AppError(
+            "VALIDATION_ERROR",
+            f"{field} exceeds the supported maximum.",
+            status_code=422,
+            details={"value": value, "max": PG_INT_MAX},
+        )
+    return value
+
+
+def checked_line_total(unit_price_cents: int, quantity: int) -> int:
+    return cap_order_int32(
+        unit_price_cents * quantity,
+        field="Order line total",
+    )
+
+
+def checked_order_total(items: Iterable[OrderItem]) -> int:
+    return cap_order_int32(
+        sum(item.line_total_cents for item in items),
+        field="Order total",
+    )
+
+
+def increment_version(order: Order) -> None:
+    if order.version >= PG_INT_MAX:
+        raise AppError(
+            "RESOURCE_CONFLICT",
+            "Order version limit reached.",
+            status_code=409,
+            details={"version": order.version, "max": PG_INT_MAX},
+        )
     order.version += 1
+
+
+def recalculate(order: Order) -> None:
+    order.total_amount_cents = checked_order_total(order.items)
+    increment_version(order)
 
 
 def product_for_item(db: Session, item: OrderItemCreate, user: User) -> Product:
@@ -104,26 +142,35 @@ def create_order(db: Session, payload: OrderCreate, user: User, key: str) -> Ord
     if len({item.product_id for item in payload.items}) != len(payload.items):
         raise AppError("VALIDATION_ERROR", "Duplicate products are not allowed.", status_code=422)
     try:
+        prepared: list[tuple[Product, int, int]] = []
+        total_amount_cents = 0
+        for requested in payload.items:
+            product = product_for_item(db, requested, user)
+            line_total_cents = checked_line_total(product.unit_price_cents, requested.quantity)
+            total_amount_cents = cap_order_int32(
+                total_amount_cents + line_total_cents,
+                field="Order total",
+            )
+            prepared.append((product, requested.quantity, line_total_cents))
         order = Order(
             organization_id=user.organization_id,
             customer_id=payload.customer_id,
             currency=payload.currency,
+            total_amount_cents=total_amount_cents,
             created_by=user.id,
         )
         db.add(order)
-        db.flush()
-        for requested in payload.items:
-            product = product_for_item(db, requested, user)
+        for product, quantity, line_total_cents in prepared:
             order.items.append(
                 OrderItem(
                     organization_id=user.organization_id,
                     product_id=product.id,
-                    quantity=requested.quantity,
+                    quantity=quantity,
                     unit_price_cents=product.unit_price_cents,
-                    line_total_cents=product.unit_price_cents * requested.quantity,
+                    line_total_cents=line_total_cents,
                 )
             )
-        order.total_amount_cents = sum(item.line_total_cents for item in order.items)
+        db.flush()
         audit(db, user, "order", order.id, "created", {"status": "draft"})
         db.add(
             IdempotencyRecord(
@@ -195,10 +242,27 @@ def transition_order(
         products = lock_products(
             db, [item.product_id for item in order.items], user.organization_id
         )
+        restorations: list[tuple[Product, int]] = []
         for item in order.items:
-            products[item.product_id].stock_quantity += item.quantity
+            product = products.get(item.product_id)
+            if product is None:
+                raise not_found("Product")
+            restored_stock = product.stock_quantity + item.quantity
+            if restored_stock > PG_INT_MAX:
+                raise conflict(
+                    "Restoring stock would exceed the supported maximum.",
+                    {
+                        "product_id": str(product.id),
+                        "stock_quantity": product.stock_quantity,
+                        "restore_quantity": item.quantity,
+                        "max": PG_INT_MAX,
+                    },
+                )
+            restorations.append((product, restored_stock))
+        for product, restored_stock in restorations:
+            product.stock_quantity = restored_stock
     order.status = target
-    order.version += 1
+    increment_version(order)
     audit(
         db,
         user,
@@ -223,7 +287,7 @@ def update_order(db: Session, order_id: uuid.UUID, payload: OrderPatch, user: Us
         raise not_found("Customer")
     for field, value in values.items():
         setattr(order, field, value.upper() if field == "currency" else value)
-    order.version += 1
+    increment_version(order)
     audit(db, user, "order", order.id, "updated", values)
     db.commit()
     db.refresh(order)
@@ -248,13 +312,18 @@ def add_item(
     product = product_for_item(db, payload, user)
     if any(item.product_id == product.id for item in order.items):
         raise AppError("RESOURCE_CONFLICT", "Product already exists in order.", status_code=409)
+    line_total_cents = checked_line_total(product.unit_price_cents, payload.quantity)
+    cap_order_int32(
+        order.total_amount_cents + line_total_cents,
+        field="Order total",
+    )
     order.items.append(
         OrderItem(
             organization_id=user.organization_id,
             product_id=product.id,
             quantity=payload.quantity,
             unit_price_cents=product.unit_price_cents,
-            line_total_cents=product.unit_price_cents * payload.quantity,
+            line_total_cents=line_total_cents,
         )
     )
     recalculate(order)
@@ -277,8 +346,13 @@ def update_item(
     item = next((item for item in order.items if item.id == item_id), None)
     if item is None:
         raise not_found("Order item")
+    line_total_cents = checked_line_total(item.unit_price_cents, payload.quantity)
+    cap_order_int32(
+        order.total_amount_cents - item.line_total_cents + line_total_cents,
+        field="Order total",
+    )
     item.quantity = payload.quantity
-    item.line_total_cents = item.unit_price_cents * item.quantity
+    item.line_total_cents = line_total_cents
     recalculate(order)
     audit(db, user, "order", order.id, "item_updated", {"item_id": str(item.id)})
     db.commit()

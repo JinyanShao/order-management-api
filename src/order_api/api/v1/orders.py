@@ -1,10 +1,12 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Query, Response
 from sqlalchemy.orm import Session
 
 from order_api.api.dependencies import require_roles
+from order_api.api.responses import COMMON_ERROR_RESPONSES
 from order_api.core.database import get_db
+from order_api.core.limits import PG_INT_MAX
 from order_api.models import OrderStatus, User, UserRole
 from order_api.repositories.resources import order_repository
 from order_api.schemas import (
@@ -19,7 +21,7 @@ from order_api.schemas.pagination import ListQuery, Page
 from order_api.services import orders as service
 from order_api.services.resources import list_resources
 
-router = APIRouter(prefix="/orders", tags=["orders"])
+router = APIRouter(prefix="/orders", tags=["orders"], responses=COMMON_ERROR_RESPONSES)
 ALL = (UserRole.owner, UserRole.manager, UserRole.staff, UserRole.viewer)
 WRITERS = (UserRole.owner, UserRole.manager, UserRole.staff)
 
@@ -65,7 +67,7 @@ def patch_order(
 @router.delete("/{order_id}", status_code=204)
 def delete_order(
     order_id: uuid.UUID,
-    version: int,
+    version: int = Query(..., ge=1, le=PG_INT_MAX),
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.owner, UserRole.manager)),
 ):
@@ -77,7 +79,7 @@ def delete_order(
 def add_item(
     order_id: uuid.UUID,
     payload: OrderItemCreate,
-    version: int,
+    version: int = Query(..., ge=1, le=PG_INT_MAX),
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(*WRITERS)),
 ):
@@ -99,7 +101,7 @@ def patch_item(
 def delete_item(
     order_id: uuid.UUID,
     item_id: uuid.UUID,
-    version: int,
+    version: int = Query(..., ge=1, le=PG_INT_MAX),
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(*WRITERS)),
 ):

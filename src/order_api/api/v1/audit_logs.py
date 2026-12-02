@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from order_api.api.dependencies import require_roles
+from order_api.api.responses import AUDIT_ERROR_RESPONSES
 from order_api.core.database import get_db
 from order_api.models import User, UserRole
 from order_api.repositories.audit_repository import list_order_audits
@@ -13,7 +14,7 @@ from order_api.schemas.pagination import ListQuery, Page
 from order_api.services.orders import get_order
 from order_api.services.resources import list_resources
 
-router = APIRouter(tags=["audit"])
+router = APIRouter(tags=["audit"], responses=AUDIT_ERROR_RESPONSES)
 ALL = (UserRole.owner, UserRole.manager, UserRole.staff, UserRole.viewer)
 
 
