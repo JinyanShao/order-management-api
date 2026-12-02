@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
 from order_api.api.dependencies import require_roles
+from order_api.api.responses import COMMON_ERROR_RESPONSES
 from order_api.core.database import get_db
 from order_api.core.security import hash_password
 from order_api.models import User, UserRole
@@ -12,7 +13,7 @@ from order_api.schemas import UserCreate, UserOut, UserPatch
 from order_api.schemas.pagination import ListQuery, Page
 from order_api.services import resources as service
 
-router = APIRouter(prefix="/users", tags=["users"])
+router = APIRouter(prefix="/users", tags=["users"], responses=COMMON_ERROR_RESPONSES)
 ALL = (UserRole.owner, UserRole.manager, UserRole.staff, UserRole.viewer)
 
 

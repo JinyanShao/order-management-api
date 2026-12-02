@@ -1,13 +1,26 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from order_api.core.limits import PG_INT_MAX, PG_INT_MIN
 from order_api.models import OrderStatus, UserRole
 
 
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+
+
+class ErrorDetail(BaseModel):
+    code: str
+    message: str
+    details: Any
+    request_id: str | None
+
+
+class ErrorResponse(BaseModel):
+    error: ErrorDetail
 
 
 class RegisterRequest(BaseModel):
@@ -87,20 +100,20 @@ class CustomerOut(ORMModel):
 class ProductCreate(BaseModel):
     sku: str = Field(min_length=1, max_length=100)
     name: str = Field(min_length=1, max_length=200)
-    unit_price_cents: int = Field(ge=0)
-    stock_quantity: int = Field(default=0, ge=0)
+    unit_price_cents: int = Field(ge=0, le=PG_INT_MAX)
+    stock_quantity: int = Field(default=0, ge=0, le=PG_INT_MAX)
     is_active: bool = True
 
 
 class ProductPatch(BaseModel):
     sku: str | None = Field(default=None, min_length=1, max_length=100)
     name: str | None = Field(default=None, min_length=1, max_length=200)
-    unit_price_cents: int | None = Field(default=None, ge=0)
+    unit_price_cents: int | None = Field(default=None, ge=0, le=PG_INT_MAX)
     is_active: bool | None = None
 
 
 class StockAdjustment(BaseModel):
-    quantity_delta: int
+    quantity_delta: int = Field(ge=PG_INT_MIN, le=PG_INT_MAX)
     reason: str = Field(min_length=1, max_length=200)
 
 
@@ -118,12 +131,12 @@ class ProductOut(ORMModel):
 
 class OrderItemCreate(BaseModel):
     product_id: uuid.UUID
-    quantity: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=PG_INT_MAX)
 
 
 class OrderItemPatch(BaseModel):
-    quantity: int = Field(gt=0)
-    version: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=PG_INT_MAX)
+    version: int = Field(gt=0, le=PG_INT_MAX)
 
 
 class OrderItemOut(ORMModel):
@@ -150,11 +163,11 @@ class OrderCreate(BaseModel):
 class OrderPatch(BaseModel):
     customer_id: uuid.UUID | None = None
     currency: str | None = Field(default=None, pattern=r"^[A-Za-z]{3}$")
-    version: int = Field(gt=0)
+    version: int = Field(gt=0, le=PG_INT_MAX)
 
 
 class VersionRequest(BaseModel):
-    version: int = Field(gt=0)
+    version: int = Field(gt=0, le=PG_INT_MAX)
 
 
 class OrderOut(ORMModel):

@@ -24,6 +24,8 @@ Orders are created in `draft`. Confirmation validates the order, deducts invento
 - `POST /api/v1/orders` requires an `Idempotency-Key`; retries with the same scoped key and payload return the original order.
 - Business records are scoped to the authenticated user's organization.
 - Order changes and stock adjustments create tenant-scoped audit records.
+- Request values and derived order amounts are checked against PostgreSQL's 32-bit `INTEGER` range. Inputs outside the range return `422`; state-dependent stock or version limits return `409`. Failed changes roll back without partial stock, order, or audit writes.
+- Every protected operation documents the shared error envelope for authentication and validation responses in OpenAPI.
 
 ## Architecture
 
