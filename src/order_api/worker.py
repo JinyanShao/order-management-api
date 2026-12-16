@@ -8,6 +8,7 @@ from fastapi import FastAPI
 
 from order_api.core.config import get_settings
 from order_api.core.database import SessionLocal
+from order_api.middleware.public_demo import public_demo_is_active, remove_old_demo_workspaces
 from order_api.services.deliveries import dispatch_due
 from order_api.services.exceptions import detect_stalls
 from order_api.services.orders import expire_holds
@@ -16,6 +17,8 @@ logger = logging.getLogger(__name__)
 
 
 def run_cycle() -> None:
+    if get_settings().public_demo and not public_demo_is_active():
+        return
     # A failed sweep must not poison the session or starve unrelated jobs.
     for job in (expire_holds, detect_stalls, dispatch_due):
         try:
@@ -23,6 +26,11 @@ def run_cycle() -> None:
                 job(db)
         except Exception:
             logger.exception("Maintenance job %s failed; retrying next tick", job.__name__)
+    if get_settings().public_demo:
+        try:
+            remove_old_demo_workspaces()
+        except Exception:
+            logger.exception("Demo workspace cleanup failed")
 
 
 async def poll(stop: asyncio.Event) -> None:

@@ -77,3 +77,29 @@ expiry of inventory holds. `WAREHOUSE_MOCK_FAILURES` defaults to 0; set a value
 1–12 only for local failure testing. The [operations guide](OPERATIONS.md)
 describes retries, replay limits and the local-only receiver. Back up the database
 before any downgrade: 0004 and 0005 contain task and notification history.
+
+## Hosted portfolio demo
+
+Deploy the sandbox branch to a **separate, single-instance Docker service**. Give
+it a dedicated PostgreSQL database and role that have no access to a real
+database. Name the database e.g. `orders_demo`; do not reuse a personal or
+production connection string. Only use fictional scenario data and test
+credentials.
+
+- Set `PUBLIC_DEMO=true`, `PUBLIC_DEMO_DATABASE=orders_demo`, and give
+  `DATABASE_URL` a TLS PostgreSQL URL for that database (`postgresql+psycopg://`).
+- Set independent values for `JWT_SECRET_KEY`, `JWT_ISSUER`, and
+  `JWT_AUDIENCE`. Set `TRUSTED_HOSTS` to the service domain and include the
+  same HTTPS origin in `CORS_ORIGINS`. Set `REFRESH_TOKEN_EXPIRE_DAYS=1`.
+- Set `WORKER_ENABLED=true`. Set `WAREHOUSE_MOCK_FAILURES=1` to demonstrate a
+  synthetic delivery failure and recovery. Do not configure real warehouse
+  integrations.
+- Use the root path to open the demo, and `/health` for the platform health
+  probe. Check `/ready` once after deployment to validate database access.
+
+The sandbox exposes only the writes needed by the demo, limits per-instance
+writes and request size, and allows only synthetic signups. Its worker stops
+querying idle databases, then resumes while visitors use the demo. Old
+synthetic workspaces are removed after 24 hours on subsequent active worker
+cycles. This is a bounded portfolio demonstration, not a production hosting
+configuration. A free host can sleep; avoid an external keep-alive monitor.
