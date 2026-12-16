@@ -68,3 +68,12 @@ database port is only needed by tools running on the host; the API uses the inte
 - Monitor container health and alert on failed `/ready` checks.
 - Run `docker compose logs -f api` during rollout; logs are structured JSON and include request IDs.
 - Back up PostgreSQL regularly and test a restore before relying on the backup plan.
+
+## Order worker
+
+The in-process worker is on by default. Apply all migrations before enabling
+traffic. `WORKER_ENABLED=false` disables the automatic sweeps, not the logical
+expiry of inventory holds. `WAREHOUSE_MOCK_FAILURES` defaults to 0; set a value
+1–12 only for local failure testing. The [operations guide](OPERATIONS.md)
+describes retries, replay limits and the local-only receiver. Back up the database
+before any downgrade: 0004 and 0005 contain task and notification history.

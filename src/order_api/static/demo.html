@@ -158,7 +158,52 @@
       .foot { display: flex; justify-content: space-between; gap: 16px; margin-top: 30px; color: var(--muted); font-size: 0.8rem; }
       a { color: inherit; font-weight: 700; }
 
+      .lab { margin-top: 26px; padding: clamp(18px, 4vw, 32px); }
+      .lab-head, .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+      .lab .label { color: #486581; }
+      .lab h2 { font-size: clamp(1.45rem, 3vw, 2rem); }
+      .lab .copy { max-width: 650px; color: #486581; }
+      .lab-body { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 24px; }
+      .stock { background: var(--ink); color: white; padding: 18px 20px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; border-radius: 6px; }
+      .stock span { color: #c6deef; font-size: .78rem; font-weight: 600; }
+      .stock b { display: block; color: white; font: 700 1.65rem ui-monospace, monospace; margin-top: 6px; }
+      .stock span:last-child b { color: #85efce; }
+      .row { padding: 14px 2px; border-bottom: 1px solid var(--line); font-size: .9rem; }
+      .row output, .row b { color: var(--good); font-weight: 700; }
+      .lab .log { margin: 14px 0 0 6px; }
+      .lab .log li { color: #334e68; }
+      .lab .log li:last-child { padding-bottom: 0; }
+      .lab .log .warn::before { background: var(--signal); }
+      .lab .log time { font: 600 .75rem ui-monospace, monospace; margin-right: 10px; }
+      .lab [role=alert] { color: var(--signal-dark); overflow-wrap: anywhere; }
+      .tools { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:16px; }
+      .tools :is(button,select,input), .compact {
+        font-weight:600; line-height:1.25; font-family: inherit; font-size:.86rem;
+        border-radius:5px; padding:10px 12px; min-height:40px; max-width:100%;
+      }
+      .tools input, .tools select { border:1px solid #9fb3c8; color:var(--ink); background:white; }
+      .tools input { min-width:0; flex:1 1 170px; }
+      .tools button, .compact { background:var(--ink); box-shadow:none; transform:none; }
+      .tools button:hover, .compact:hover { background:#334e68; transform:none; box-shadow:none; }
+      .tools button:disabled { opacity:.55; cursor:default; }
+      .tools :focus-visible, .compact:focus-visible { outline:3px solid #2bb39d; outline-offset:3px; }
+      .ticket { padding:18px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+      .ticket:last-child { border-bottom:0; padding-bottom:0; }
+      .ticket .row { border:0; padding:0; }
+      .ticket strong { font-size:1.05rem; }
+      .ticket p, .ticket ol { font-size:.87rem; margin:8px 0; color:#334e68; line-height:1.5; }
+      .ticket p:last-child { margin-bottom:0; }
+      .ticket .priority { color:var(--signal-dark); }
+      .lab summary { cursor:pointer; color:#334e68; font-size:.9rem; font-weight:650; }
+      .lab details { margin-top:14px; }
+      .lab .hint { color:#486581; }
+      .lab [hidden] { display:none; }
       @media (max-width: 760px) {
+        .lab-body { grid-template-columns: minmax(0,1fr); }
+        .stock { padding: 14px 12px; }
+        .stock span { font-size: .71rem; }
+        .stock b { font-size: 1.3rem; }
+        .page { overflow-wrap: anywhere; }
         .page { padding: 30px 18px 48px; }
         .masthead, .control, .result-grid { display: block; }
         .live { margin-top: 22px; }
@@ -178,14 +223,91 @@
         <div>
           <div class="eyebrow">Order Management API / Live workflow</div>
           <h1>Control the handoff<br />from order to stock.</h1>
-          <p class="lede">Run one isolated order flow against the API. The workspace is created for this browser session and the result is committed through the same order transaction used by the API.</p>
+          <p class="lede">Watch a real PostgreSQL transaction protect the last item in stock. Each run writes sample records in a new tenant.</p>
         </div>
         <div class="live"><span class="dot"></span><span id="api-status">API ready</span></div>
       </header>
 
+      <section class="card lab" aria-labelledby="race-title">
+        <div class="lab-head">
+          <div>
+            <div class="label">Live inventory · 01</div>
+            <h2 id="race-title">Two buyers. One last unit.</h2>
+            <p class="copy">Both buyers request a hold at once. The winner waits too long. Can the other buyer check out without overselling?</p>
+          </div>
+          <button type="button" id="run-race">Race for the last unit</button>
+        </div>
+        <div class="lab-body">
+          <div>
+            <div class="stock">
+              <span>On hand<b id="on-hand">—</b></span>
+              <span>Held<b id="held">—</b></span>
+              <span>Available<b id="available">—</b></span>
+              <span>Time left<b id="timer">—</b></span>
+            </div>
+            <div class="row"><strong>Buyer A</strong><output id="buyer-A">Ready</output></div>
+            <div class="row"><strong>Buyer B</strong><output id="buyer-B">Ready</output></div>
+          </div>
+          <div>
+            <div class="label">Activity · live API</div>
+            <ol id="race-log" class="log" aria-live="polite"><li>Run the race to open an isolated workspace.</li></ol>
+          </div>
+        </div>
+        <div id="race-error" role="alert"></div>
+      </section>
+
+      <section class="card lab" aria-labelledby="desk-title" id="workbench">
+        <div class="lab-head">
+          <div>
+            <div class="label">Staff workspace · 02</div>
+            <h2 id="desk-title">Order exceptions</h2>
+            <p class="copy" id="workspace-name">Run the race to review a real shortage, or sign in to your own organization.</p>
+          </div>
+          <button class="compact" id="sign-out" type="button" hidden>Sign out</button>
+        </div>
+        <details id="staff-login">
+          <summary>Use an existing staff account</summary>
+          <form class="tools" id="login-form" method="post">
+            <input name="organization_slug" aria-label="Organization slug" placeholder="Organization slug" required />
+            <input name="email" type="email" aria-label="Account email" placeholder="Email" autocomplete="username" required />
+            <input name="password" type="password" aria-label="Password" placeholder="Password" autocomplete="current-password" required />
+            <button>Sign in</button>
+          </form>
+        </details>
+        <div id="queue-panel" hidden>
+          <div class="tools">
+            <select id="filter" aria-label="Exception status">
+              <option value="">All states</option><option value="open">Open</option>
+              <option value="acknowledged">Claimed</option><option value="resolved">Resolved</option>
+              <option value="dismissed">Dismissed</option>
+            </select>
+            <button id="refresh-tasks">Refresh</button>
+            <button id="prev-tasks">Previous</button><span id="page-number"></span><button id="next-tasks">Next</button>
+          </div>
+          <div id="tasks" aria-live="polite"></div>
+        </div>
+        <p role="alert" id="desk-error"></p>
+      </section>
+
+      <section id="notifications" class="card lab" aria-labelledby="warehouse-title" hidden>
+        <div class="label">Warehouse · 03</div>
+        <h2 id="warehouse-title">Confirmation deliveries</h2>
+        <p class="copy">Signed notifications go to a local mock warehouse only. A failed delivery never cancels the sale.</p>
+        <div class="tools">
+          <select id="delivery-filter" aria-label="Delivery status">
+            <option value="">All states</option><option value="pending">Pending</option>
+            <option value="failed">Failed</option><option value="delivered">Delivered</option>
+          </select>
+          <button id="delivery-refresh">Refresh</button>
+          <button id="delivery-prev">Previous</button><span id="delivery-page"></span><button id="delivery-next">Next</button>
+        </div>
+        <p role="alert" id="delivery-error"></p>
+        <div id="delivery-list" aria-live="polite"></div>
+      </section>
+
       <section class="control" aria-labelledby="run-title">
         <div class="card run-card">
-          <div class="label">Workflow 01</div>
+          <div class="label">Classic workflow</div>
           <h2 id="run-title">Confirm a two-unit order</h2>
           <p class="copy">The run creates a tenant, customer, and product with 12 units in stock. It then creates a draft order for two units and confirms it.</p>
           <div class="workflow" aria-label="Order flow">
@@ -247,7 +369,8 @@
         });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) {
-          throw new Error(body.error?.message || `Request failed with status ${response.status}.`);
+          throw Object.assign(new Error(body.error?.message || `Request failed with status ${response.status}.`),
+            { code: body.error?.code, status: response.status });
         }
         return body;
       }
@@ -266,7 +389,7 @@
       async function runWorkflow() {
         const id = runId();
         const email = `owner+${id}@demo.example.com`;
-        const password = `Demo-${id}-Password-2026!`;
+        const password = crypto.randomUUID();
         const slug = `demo-${id}`;
         button.disabled = true;
         button.textContent = "Running transaction…";
@@ -330,5 +453,6 @@
 
       button.addEventListener("click", runWorkflow);
     </script>
+    <script src="/demo/operations.js"></script>
   </body>
 </html>

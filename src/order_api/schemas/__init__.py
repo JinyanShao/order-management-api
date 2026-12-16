@@ -170,7 +170,20 @@ class VersionRequest(BaseModel):
     version: int = Field(gt=0, le=PG_INT_MAX)
 
 
+class ReservationRequest(VersionRequest):
+    ttl_seconds: int = Field(default=900, ge=5, le=1800)
+
+
+class Availability(BaseModel):
+    stock_quantity: int
+    reserved: int
+    available: int
+    as_of: datetime
+
+
 class OrderOut(ORMModel):
+    reservation_status: str | None
+    reservation_expires_at: datetime | None
     id: uuid.UUID
     organization_id: uuid.UUID
     customer_id: uuid.UUID
@@ -187,9 +200,55 @@ class OrderOut(ORMModel):
 class AuditLogOut(ORMModel):
     id: uuid.UUID
     organization_id: uuid.UUID
-    actor_id: uuid.UUID
+    actor_id: uuid.UUID | None
     entity_type: str
     entity_id: uuid.UUID
     action: str
     changes: dict
     created_at: datetime
+
+
+class ExceptionOut(ORMModel):
+    id: uuid.UUID
+    order_id: uuid.UUID
+    order_version: int
+    kind: str
+    severity: str
+    status: str
+    details: dict
+    assigned_to: uuid.UUID | None
+    resolution: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CloseException(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class AttemptOut(ORMModel):
+    number: int
+    replay_count: int
+    status_code: int | None
+    error: str | None
+    created_at: datetime
+
+
+class DeliveryOut(ORMModel):
+    id: uuid.UUID
+    order_id: uuid.UUID
+    event_type: str
+    status: str
+    attempt_count: int
+    replay_count: int
+    next_attempt_at: datetime | None
+    delivered_at: datetime | None
+    last_error: str | None
+    created_at: datetime
+    attempts: list[AttemptOut]
+
+
+class ReplayRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    replay_count: int = Field(ge=0, le=2)

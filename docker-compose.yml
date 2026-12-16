@@ -22,6 +22,8 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:3000"]}
       TRUSTED_HOSTS: ${TRUSTED_HOSTS:-["localhost","127.0.0.1"]}
+      WORKER_ENABLED: ${WORKER_ENABLED:-true}
+      WAREHOUSE_MOCK_FAILURES: ${WAREHOUSE_MOCK_FAILURES:-0}
     depends_on:
       postgres:
         condition: service_healthy

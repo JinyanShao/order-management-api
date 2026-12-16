@@ -9,6 +9,7 @@ from order_api.core.database import get_db
 from order_api.models import User, UserRole
 from order_api.repositories.resources import product_repository
 from order_api.schemas import (
+    Availability,
     ProductCreate,
     ProductOut,
     ProductPatch,
@@ -77,3 +78,12 @@ def adjust_stock(
     actor: User = Depends(require_roles(*MANAGERS)),
 ):
     return service.adjust_stock(db, product_id, payload, actor)
+
+
+@router.get("/{product_id}/availability", response_model=Availability)
+def availability(
+    product_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*ALL)),
+):
+    return service.get_availability(db, product_id, actor)

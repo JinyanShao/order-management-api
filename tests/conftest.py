@@ -4,6 +4,9 @@ from pathlib import Path
 os.environ.setdefault(
     "DATABASE_URL", "postgresql+psycopg://orders:orders@localhost:5432/orders_test"
 )
+# Explicitly drive worker ticks; the schema is recreated between tests.
+os.environ["WORKER_ENABLED"] = "false"
+os.environ["WAREHOUSE_MOCK_FAILURES"] = "0"
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-with-at-least-32-characters")
 
 import pytest

@@ -23,10 +23,11 @@ from order_api.core.error_handlers import (
 from order_api.core.exceptions import AppError
 from order_api.core.logging import configure_logging
 from order_api.middleware.request_id import RequestIDMiddleware
+from order_api.worker import lifespan
 
 configure_logging()
 settings = get_settings()
-app = FastAPI(title=settings.app_name, version="1.0.0")
+app = FastAPI(title=settings.app_name, version="1.0.0", lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts)
 app.add_middleware(
     CORSMiddleware,
@@ -65,3 +66,10 @@ def ready(db: Session = Depends(get_db)):
     except Exception as exc:
         raise AppError("SERVICE_UNAVAILABLE", "Database unavailable.", status_code=503) from exc
     return {"status": "ready"}
+
+
+@app.get("/demo/operations.js", include_in_schema=False)
+def demo_script():
+    return FileResponse(
+        Path(__file__).parent / "static" / "operations.js", media_type="text/javascript"
+    )

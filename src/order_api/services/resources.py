@@ -7,6 +7,7 @@ from order_api.core.exceptions import conflict, not_found
 from order_api.core.limits import PG_INT_MAX
 from order_api.models import Customer, Product, User, UserRole
 from order_api.repositories.base import TenantRepository
+from order_api.repositories.inventory import inventory
 from order_api.repositories.order_repository import lock_products
 from order_api.repositories.resources import (
     customer_repository,
@@ -15,6 +16,7 @@ from order_api.repositories.resources import (
     user_repository,
 )
 from order_api.schemas import (
+    Availability,
     CustomerCreate,
     CustomerPatch,
     ProductCreate,
@@ -24,7 +26,7 @@ from order_api.schemas import (
     UserPatch,
 )
 from order_api.schemas.pagination import ListQuery
-from order_api.services.orders import audit
+from order_api.services.audit import audit
 
 
 def list_resources(db: Session, repository: TenantRepository, actor: User, query: ListQuery):
@@ -102,6 +104,18 @@ def deactivate_product(db: Session, product_id: uuid.UUID, actor: User) -> None:
     db.commit()
 
 
+def get_availability(db: Session, product_id: uuid.UUID, actor: User) -> Availability:
+    row = inventory(db, actor.organization_id, [product_id]).get(product_id)
+    if row is None:
+        raise not_found("Product")
+    return Availability(
+        stock_quantity=row.stock_quantity,
+        reserved=row.reserved,
+        available=row.stock_quantity - row.reserved,
+        as_of=row.as_of,
+    )
+
+
 def adjust_stock(
     db: Session, product_id: uuid.UUID, payload: StockAdjustment, actor: User
 ) -> Product:
@@ -123,6 +137,10 @@ def adjust_stock(
                 "max": PG_INT_MAX,
             },
         )
+    if payload.quantity_delta < 0:
+        stock = get_availability(db, product_id, actor)
+        if new_stock_quantity < stock.reserved:
+            raise conflict("Cannot remove reserved stock.", {"available": stock.available})
     before = obj.stock_quantity
     obj.stock_quantity = new_stock_quantity
     audit(

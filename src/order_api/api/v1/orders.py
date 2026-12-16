@@ -15,6 +15,7 @@ from order_api.schemas import (
     OrderItemPatch,
     OrderOut,
     OrderPatch,
+    ReservationRequest,
     VersionRequest,
 )
 from order_api.schemas.pagination import ListQuery, Page
@@ -130,3 +131,23 @@ router.post("/{order_id}/ship", response_model=OrderOut)(transition_endpoint(Ord
 router.post("/{order_id}/cancel", response_model=OrderOut)(
     transition_endpoint(OrderStatus.cancelled)
 )
+
+
+@router.post("/{order_id}/reserve", response_model=OrderOut)
+def reserve(
+    order_id: uuid.UUID,
+    payload: ReservationRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*WRITERS)),
+):
+    return service.reserve(db, order_id, actor, payload)
+
+
+@router.post("/{order_id}/release", response_model=OrderOut)
+def release(
+    order_id: uuid.UUID,
+    payload: VersionRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*WRITERS)),
+):
+    return service.release(db, order_id, actor, payload.version)
