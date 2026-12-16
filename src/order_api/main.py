@@ -40,6 +40,8 @@ if settings.public_demo:
     @app.get("/", include_in_schema=False)
     def demo_landing():
         return RedirectResponse("/demo")
+
+
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts)
 app.add_middleware(
     CORSMiddleware,
