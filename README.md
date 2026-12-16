@@ -7,7 +7,13 @@ A multi-tenant API for customers, products, inventory, and order lifecycles back
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
-Try the [live inventory race](docs/OPERATIONS.md) at `/demo`: two customers compete for one unit.
+## Live Demo
+
+[**Open the interactive order demo**](https://jinyanshao-order-demo.onrender.com/demo) (no account required).
+
+Select **Race for the last unit** to watch two buyers compete for one item. Then inspect the shortage and the mock warehouse retry. The demo runs the FastAPI application against its own PostgreSQL database with synthetic data only. The free host may take about a minute to start after idle time.
+
+To try it locally, open `/demo` after starting the app. See the [walkthrough](docs/OPERATIONS.md).
 
 ## Core Workflow
 
