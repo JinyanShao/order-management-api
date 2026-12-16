@@ -45,3 +45,24 @@ Stock adjustment uses the same product-locking helper. The database also enforce
 SQLAlchemy models define tables, relationships, database constraints, indexes, and explicit foreign-key deletion behavior. Alembic migrations are the source of schema changes. The API container applies `alembic upgrade head` before starting Uvicorn.
 
 See [Deployment](DEPLOYMENT.md) for the Compose startup path and upgrade guidance.
+
+## Inventory holds and operations
+
+[Operations](OPERATIONS.md) runs inside the same FastAPI deployment. Order writers
+freeze the lines of a held draft. Its items therefore describe the exact quantities
+reserved, without a second stock ledger. After acquiring product locks, the writer
+subtracts unexpired holds by other orders and validates every line before mutation.
+A stock denial commits only the exception and its audit (or no change if one is
+already active). It never commits a partial inventory or order mutation.
+
+The application lifespan starts bounded, skip-locked background sweeps. A partial
+unique index protects live exceptions and a task row lock serializes claims and
+closure. Audit entries for autonomous work have a null actor.
+
+## Confirmation notifications
+
+A confirmation also writes an immutable event snapshot before commit. The worker
+uses PostgreSQL as the queue, locking one due delivery at a time with SKIP LOCKED.
+The [signed local transport](OPERATIONS.md#signed-warehouse-notifications) needs
+no broker or network and deduplicates receipts by event UUID. Retries are durable
+and bounded. Delivery state and all attempts remain inspectable by administrators.

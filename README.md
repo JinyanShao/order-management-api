@@ -7,6 +7,8 @@ A multi-tenant API for customers, products, inventory, and order lifecycles back
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
+Try the [live inventory race](docs/OPERATIONS.md) at `/demo`: two customers compete for one unit.
+
 ## Core Workflow
 
 ```text
@@ -19,12 +21,12 @@ Orders are created in `draft`. Confirmation validates the order, deducts invento
 ## Reliability Guarantees
 
 - Inventory changes during confirmation, cancellation, and stock adjustment use PostgreSQL row locks.
-- The confirmation transaction validates stock before deduction; a failed validation is not committed.
+- The confirmation transaction validates stock before deduction; a failed validation leaves stock and the order untouched. Shortages record an operational exception and audit.
 - Order mutations use an explicit `version`, so stale writes return `OPTIMISTIC_LOCK_CONFLICT`.
 - `POST /api/v1/orders` requires an `Idempotency-Key`; retries with the same scoped key and payload return the original order.
 - Business records are scoped to the authenticated user's organization.
 - Order changes and stock adjustments create tenant-scoped audit records.
-- Request values and derived order amounts are checked against PostgreSQL's 32-bit `INTEGER` range. Inputs outside the range return `422`; state-dependent stock or version limits return `409`. Failed changes roll back without partial stock, order, or audit writes.
+- Request values and derived order amounts are checked against PostgreSQL's 32-bit `INTEGER` range. Inputs outside the range return `422`; state-dependent stock or version limits return `409`. Invalid numeric changes roll back without partial stock, order, or audit writes.
 - Every protected operation documents the shared error envelope for authentication and validation responses in OpenAPI.
 
 ## Architecture
@@ -43,7 +45,7 @@ More detail: [Architecture](docs/ARCHITECTURE.md).
 
 ![Order state machine](docs/assets/order-state-machine.svg)
 
-- A draft order may be changed, have items added or removed, or be deleted.
+- A draft without a live inventory hold may be changed, have items added or removed, or be deleted.
 - Only a non-empty draft can be confirmed.
 - `confirmed → processing → shipped` is the normal fulfillment path.
 - `draft`, `confirmed`, and `processing` can transition to `cancelled`; `shipped` cannot.
@@ -72,6 +74,9 @@ Bearer-token authentication resolves an active user and organization. Repository
 | Adjust stock | ✓ | ✓ |  |  |
 | Create or update customers | ✓ | ✓ | ✓ |  |
 | Create or modify orders | ✓ | ✓ | ✓ |  |
+| Claim and resolve assigned exceptions | ✓ | ✓ | ✓ |  |
+| Dismiss active exceptions | ✓ | ✓ |  |  |
+| Inspect and replay warehouse notifications | ✓ | ✓ |  |  |
 | Delete draft orders | ✓ | ✓ |  |  |
 | View tenant data and audit logs | ✓ | ✓ | ✓ | ✓ |
 
@@ -82,6 +87,7 @@ Owner changes lock active owner rows and reject a change that would leave an org
 All business endpoints are under `/api/v1`; generated OpenAPI documentation is served at `/docs`.
 
 | Area | Operations |
+| Notifications | [Signed local warehouse delivery, attempt history and bounded replay](docs/OPERATIONS.md#signed-warehouse-notifications) |
 |---|---|
 | Authentication | Register, login, refresh, logout, current user |
 | Users | List, create, retrieve, update, deactivate |
@@ -89,6 +95,8 @@ All business endpoints are under `/api/v1`; generated OpenAPI documentation is s
 | Products | List, create, retrieve, update, deactivate, adjust stock |
 | Orders | List, create, retrieve, update, delete draft, manage items |
 | Transitions | Confirm, start processing, ship, cancel |
+| Operations | Reserve, release, check availability, [work exceptions](docs/OPERATIONS.md) |
+| Notifications | [Signed local warehouse delivery, attempt history and bounded replay](docs/OPERATIONS.md#signed-warehouse-notifications) |
 | Audit | List tenant and order audit records |
 | Health | `GET /health`, `GET /ready` |
 
@@ -170,14 +178,15 @@ src/order_api/
 ## Limitations
 
 - Compose runs one API process and one PostgreSQL instance; it does not provide high availability or multi-region operation.
-- There is no frontend, background worker, message broker, webhook delivery, or external identity-provider integration.
-- Inventory is deducted at confirmation; expiring inventory reservations are not available.
+- The built-in desk and database worker run with the API. There is no broker or external identity provider.
+- Warehouse notifications use a signed local mock, never a live third-party integration.
+- Time-limited holds are optional. Inventory is deducted once, at confirmation.
 - Expired refresh tokens and idempotency records are not removed by a scheduled task.
 - Offset pagination and application-level request-body limits have not been extended for high-volume traffic.
 
 ## Future Work
 
-Possible next areas include inventory reservations, background processing, webhook delivery, and operational exception handling. These are not part of the current API; see [V2 design notes](docs/v2-design.md).
+See [design notes](docs/v2-design.md) for remaining work such as scheduled cleanup and keyset pagination.
 
 ## Documentation
 

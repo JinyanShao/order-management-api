@@ -8,7 +8,7 @@ from order_api.core.database import engine
 def test_order_workflow_uses_alembic_created_schema(client, owner):
     with engine.connect() as connection:
         version = connection.scalar(text("SELECT version_num FROM alembic_version"))
-    assert version == "0002_constraints"
+    assert version == "0005_outbox"
 
     customer = client.post("/api/v1/customers", json={"name": "Migration Buyer"}, headers=owner)
     assert customer.status_code == 201, customer.text

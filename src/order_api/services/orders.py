@@ -2,7 +2,7 @@ import hashlib
 import json
 import uuid
 from collections.abc import Iterable
-from typing import Any
+from datetime import datetime, timedelta
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from order_api.core.exceptions import AppError, conflict, not_found
 from order_api.core.limits import PG_INT_MAX
 from order_api.models import (
-    AuditLog,
     IdempotencyRecord,
     Order,
     OrderItem,
@@ -18,6 +17,7 @@ from order_api.models import (
     Product,
     User,
 )
+from order_api.repositories.inventory import database_time, due_holds, inventory
 from order_api.repositories.order_repository import (
     find_active_product,
     find_customer,
@@ -25,27 +25,16 @@ from order_api.repositories.order_repository import (
     find_order,
     lock_products,
 )
-from order_api.schemas import OrderCreate, OrderItemCreate, OrderItemPatch, OrderPatch
-
-
-def audit(
-    db: Session,
-    user: User,
-    entity_type: str,
-    entity_id: uuid.UUID,
-    action: str,
-    changes: dict[str, Any],
-) -> None:
-    db.add(
-        AuditLog(
-            organization_id=user.organization_id,
-            actor_id=user.id,
-            entity_type=entity_type,
-            entity_id=entity_id,
-            action=action,
-            changes=changes,
-        )
-    )
+from order_api.schemas import (
+    OrderCreate,
+    OrderItemCreate,
+    OrderItemPatch,
+    OrderPatch,
+    ReservationRequest,
+)
+from order_api.services.audit import audit, system_event
+from order_api.services.deliveries import enqueue_confirmation
+from order_api.services.exceptions import record_shortage
 
 
 def get_order(db: Session, order_id: uuid.UUID, user: User, *, lock: bool = False) -> Order:
@@ -192,6 +181,126 @@ def create_order(db: Session, payload: OrderCreate, user: User, key: str) -> Ord
         raise
 
 
+def is_live(order: Order, at: datetime) -> bool:
+    return (
+        order.reservation_status == "held"
+        and order.reservation_expires_at is not None
+        and order.reservation_expires_at > at
+    )
+
+
+def ensure_editable(db: Session, order: Order) -> None:
+    ensure_draft(order)
+    if order.reservation_status == "held":
+        if is_live(order, database_time(db)):
+            raise conflict("Release the inventory hold before editing this draft.")
+        expire(db, order)
+
+
+def expire(db: Session, order: Order) -> None:
+    order.reservation_status = "expired"
+    system_event(
+        db, order, "reservation_expired", {"expires_at": order.reservation_expires_at.isoformat()}
+    )
+
+
+def expire_holds(db: Session, limit: int = 100) -> int:
+    orders = due_holds(db, limit)
+    for order in orders:
+        expire(db, order)
+        increment_version(order)
+    db.commit()
+    return len(orders)
+
+
+def checked_inventory(
+    db: Session, order: Order, user: User, *, confirming: bool
+) -> tuple[dict[uuid.UUID, Product], datetime]:
+    if not order.items:
+        raise AppError(
+            "INVALID_ORDER_TRANSITION", "An empty order has no inventory.", status_code=409
+        )
+    ids = [line.product_id for line in order.items]
+    products = lock_products(db, ids, user.organization_id)
+    stock = inventory(db, user.organization_id, ids, exclude_order=order.id)
+    at = next(iter(stock.values())).as_of if stock else database_time(db)
+    if confirming and order.reservation_status in ("held", "expired") and not is_live(order, at):
+        raise AppError("RESERVATION_EXPIRED", "Reserve again before confirming.", status_code=409)
+    if not confirming and is_live(order, at):
+        raise conflict("This order already has a live reservation.")
+    for item in order.items:
+        product = products.get(item.product_id)
+        row = stock.get(item.product_id)
+        available = row.stock_quantity - row.reserved if row else 0
+        if not product or available < item.quantity:
+            sku = product.sku if product else str(item.product_id)
+            record_shortage(
+                db,
+                order,
+                user,
+                {
+                    "sku": sku,
+                    "product_id": str(item.product_id),
+                    "available": available,
+                    "requested": item.quantity,
+                },
+            )
+            raise AppError(
+                "INSUFFICIENT_STOCK",
+                f"Insufficient stock for product {sku}.",
+                status_code=409,
+                details={"available": available, "requested": item.quantity},
+            )
+    return products, at
+
+
+def reserve(db: Session, order_id: uuid.UUID, user: User, payload: ReservationRequest) -> Order:
+    order = get_order(db, order_id, user, lock=True)
+    ensure_draft(order)
+    check_version(order, payload.version)
+    if order.version >= PG_INT_MAX - 1:
+        raise conflict("No version remaining for release or conversion.")
+    _, at = checked_inventory(db, order, user, confirming=False)
+    if order.reservation_status == "held":
+        expire(db, order)
+    order.reservation_status = "held"
+    order.reservation_expires_at = at + timedelta(seconds=payload.ttl_seconds)
+    increment_version(order)
+    audit(
+        db,
+        user,
+        "order",
+        order.id,
+        "reservation_created",
+        {"expires_at": order.reservation_expires_at.isoformat()},
+    )
+    db.commit()
+    db.refresh(order)
+    return order
+
+
+def end_hold(db: Session, order: Order, user: User, status: str) -> None:
+    order.reservation_status = status
+    order.reservation_expires_at = None
+    audit(db, user, "order", order.id, "reservation_" + status, {})
+
+
+def release(db: Session, order_id: uuid.UUID, user: User, version: int) -> Order:
+    order = get_order(db, order_id, user, lock=True)
+    ensure_draft(order)
+    check_version(order, version)
+    if order.reservation_status != "held":
+        raise conflict("There is no hold to release.")
+    if is_live(order, database_time(db)):
+        end_hold(db, order, user, "released")
+    else:
+        expire(db, order)
+    increment_version(order)
+    db.commit()
+    db.refresh(order)
+    return order
+
+
 def transition_order(
     db: Session, order_id: uuid.UUID, user: User, version: int, target: OrderStatus
 ) -> Order:
@@ -216,25 +325,16 @@ def transition_order(
         )
     previous = order.status
     if target == OrderStatus.confirmed:
-        if not order.items:
-            raise AppError(
-                "INVALID_ORDER_TRANSITION", "Cannot confirm an empty order.", status_code=409
-            )
-        product_ids = [item.product_id for item in order.items]
-        products = lock_products(db, product_ids, user.organization_id)
-        for item in order.items:
-            product = products.get(item.product_id)
-            if product is None or product.stock_quantity < item.quantity:
-                available = product.stock_quantity if product else 0
-                sku = product.sku if product else str(item.product_id)
-                raise AppError(
-                    "INSUFFICIENT_STOCK",
-                    f"Insufficient stock for product {sku}.",
-                    status_code=409,
-                    details={"available": available, "requested": item.quantity},
-                )
+        products, _ = checked_inventory(db, order, user, confirming=True)
         for item in order.items:
             products[item.product_id].stock_quantity -= item.quantity
+        if order.reservation_status == "held":
+            end_hold(db, order, user, "converted")
+    elif target == OrderStatus.cancelled and order.reservation_status == "held":
+        if is_live(order, database_time(db)):
+            end_hold(db, order, user, "released")
+        else:
+            expire(db, order)
     elif target == OrderStatus.cancelled and previous in {
         OrderStatus.confirmed,
         OrderStatus.processing,
@@ -263,6 +363,8 @@ def transition_order(
             product.stock_quantity = restored_stock
     order.status = target
     increment_version(order)
+    if target == OrderStatus.confirmed:
+        enqueue_confirmation(db, order)
     audit(
         db,
         user,
@@ -278,7 +380,7 @@ def transition_order(
 
 def update_order(db: Session, order_id: uuid.UUID, payload: OrderPatch, user: User) -> Order:
     order = get_order(db, order_id, user, lock=True)
-    ensure_draft(order)
+    ensure_editable(db, order)
     check_version(order, payload.version)
     values = payload.model_dump(exclude_unset=True, exclude={"version"})
     if (customer_id := values.get("customer_id")) and find_customer(
@@ -296,7 +398,7 @@ def update_order(db: Session, order_id: uuid.UUID, payload: OrderPatch, user: Us
 
 def delete_draft(db: Session, order_id: uuid.UUID, version: int, user: User) -> None:
     order = get_order(db, order_id, user, lock=True)
-    ensure_draft(order)
+    ensure_editable(db, order)
     check_version(order, version)
     audit(db, user, "order", order.id, "deleted", {})
     db.delete(order)
@@ -307,7 +409,7 @@ def add_item(
     db: Session, order_id: uuid.UUID, payload: OrderItemCreate, version: int, user: User
 ) -> Order:
     order = get_order(db, order_id, user, lock=True)
-    ensure_draft(order)
+    ensure_editable(db, order)
     check_version(order, version)
     product = product_for_item(db, payload, user)
     if any(item.product_id == product.id for item in order.items):
@@ -341,7 +443,7 @@ def update_item(
     user: User,
 ) -> Order:
     order = get_order(db, order_id, user, lock=True)
-    ensure_draft(order)
+    ensure_editable(db, order)
     check_version(order, payload.version)
     item = next((item for item in order.items if item.id == item_id), None)
     if item is None:
@@ -364,7 +466,7 @@ def delete_item(
     db: Session, order_id: uuid.UUID, item_id: uuid.UUID, version: int, user: User
 ) -> Order:
     order = get_order(db, order_id, user, lock=True)
-    ensure_draft(order)
+    ensure_editable(db, order)
     check_version(order, version)
     item = next((item for item in order.items if item.id == item_id), None)
     if item is None:

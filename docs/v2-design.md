@@ -1,17 +1,17 @@
 # V2 Design Notes
 
-The items in this document are design directions only. They are not implemented in the current API and do not change its documented behavior.
+Implemented work is linked to its contract. Other items are future directions.
 
 ## Operations Workflow
 
-- Order exceptions with assignment, acknowledgement, resolution, and audit history.
-- Time-limited inventory reservations before confirmation.
+- [Implemented: staff exception desk, assignment and audit](OPERATIONS.md#exception-desk).
+- [Implemented: time-limited inventory reservations](OPERATIONS.md).
 - Scheduled cleanup for expired refresh-token and idempotency records.
 
 ## Integration and Automation
 
-- Background processing for time-driven work.
-- Transactional outbox records and signed webhook delivery with retry tracking.
+- [Implemented: in-process database worker](OPERATIONS.md).
+- [Implemented: transactional outbox and signed mock deliveries](OPERATIONS.md#signed-warehouse-notifications).
 - Bounded, administrator-managed rules for predefined order conditions.
 
 ## Scale and Operations
