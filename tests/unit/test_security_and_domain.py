@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import jwt
 import pytest
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from order_api.core.config import get_settings
@@ -17,6 +18,7 @@ from order_api.core.security import (
     verify_password,
 )
 from order_api.models import OrderStatus
+from order_api.schemas import OrderPatch
 from order_api.services import orders
 from order_api.services.orders import check_version, ensure_draft, recalculate
 
@@ -162,3 +164,17 @@ def test_create_order_does_not_reclassify_unrelated_integrity_errors(monkeypatch
     with pytest.raises(IntegrityError):
         orders.create_order(session, payload, user, "same-key")
     assert session.rolled_back
+
+
+def test_order_patch_schema_rejects_explicit_null_and_normalizes_currency():
+    omitted = OrderPatch(version=1)
+    assert omitted.model_dump(exclude_unset=True, exclude={"version"}) == {}
+
+    normalized = OrderPatch(version=1, currency="chf")
+    assert normalized.currency == "CHF"
+    assert normalized.model_dump(exclude_unset=True, exclude={"version"}) == {"currency": "CHF"}
+
+    with pytest.raises(ValidationError):
+        OrderPatch(version=1, currency=None)
+    with pytest.raises(ValidationError):
+        OrderPatch(version=1, customer_id=None)

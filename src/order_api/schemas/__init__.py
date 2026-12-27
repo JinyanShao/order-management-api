@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from order_api.core.limits import PG_INT_MAX, PG_INT_MIN
 from order_api.models import OrderStatus, UserRole
@@ -161,9 +162,23 @@ class OrderCreate(BaseModel):
 
 
 class OrderPatch(BaseModel):
-    customer_id: uuid.UUID | None = None
-    currency: str | None = Field(default=None, pattern=r"^[A-Za-z]{3}$")
+    customer_id: uuid.UUID | SkipJsonSchema[None] = Field(default_factory=lambda: None)
+    currency: str | SkipJsonSchema[None] = Field(
+        default_factory=lambda: None, pattern=r"^[A-Za-z]{3}$"
+    )
     version: int = Field(gt=0, le=PG_INT_MAX)
+
+    @field_validator("customer_id", "currency", mode="before")
+    @classmethod
+    def reject_null(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("Omit this field to leave it unchanged.")
+        return value
+
+    @field_validator("currency")
+    @classmethod
+    def normalize_currency(cls, value: str | None) -> str | None:
+        return value.upper() if value is not None else None
 
 
 class VersionRequest(BaseModel):
