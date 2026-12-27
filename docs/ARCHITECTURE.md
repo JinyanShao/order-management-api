@@ -42,7 +42,7 @@ Stock adjustment uses the same product-locking helper. The database also enforce
 
 ## Persistence and schema changes
 
-SQLAlchemy models define tables, relationships, database constraints, indexes, and explicit foreign-key deletion behavior. Alembic migrations are the source of schema changes. The API container applies `alembic upgrade head` before starting Uvicorn.
+SQLAlchemy models define tables, relationships, database constraints, indexes, and explicit foreign-key deletion behavior. Alembic migrations are the source of schema changes (`0001_initial` uses frozen v1 DDL decoupled from live ORM metadata so fresh databases reproduce the full v1→v2 history cleanly). The API container applies `alembic upgrade head` before starting Uvicorn.
 
 See [Deployment](DEPLOYMENT.md) for the Compose startup path and upgrade guidance.
 
@@ -61,8 +61,4 @@ closure. Audit entries for autonomous work have a null actor.
 
 ## Confirmation notifications
 
-A confirmation also writes an immutable event snapshot before commit. The worker
-uses PostgreSQL as the queue, locking one due delivery at a time with SKIP LOCKED.
-The [signed local transport](OPERATIONS.md#signed-warehouse-notifications) needs
-no broker or network and deduplicates receipts by event UUID. Retries are durable
-and bounded. Delivery state and all attempts remain inspectable by administrators.
+A confirmation also writes an immutable `order.confirmed` event snapshot before commit. Each event represents a historical domain fact rather than a mutable command, so subsequent cancellation does not suppress pending, retrying, or failed confirmation deliveries (`order.cancelled` outbox events are not emitted in the current scope). The worker uses PostgreSQL as the queue, claiming one due delivery at a time in `(next_attempt_at, id)` order with `FOR UPDATE SKIP LOCKED`. The [signed local transport](OPERATIONS.md#signed-warehouse-notifications) needs no broker or network and deduplicates receipts by event UUID. Retries are durable and bounded. Delivery state and all attempts remain inspectable by administrators.

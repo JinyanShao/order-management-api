@@ -66,10 +66,15 @@ Confirmation writes a unique `order.confirmed` snapshot to PostgreSQL in the
 **same transaction** as the order, stock and audit. A rollback leaves no event.
 The snapshot includes event, organization and order IDs, occurrence time, version,
 currency, total and item IDs/quantities. There is no customer email or credential.
-Cancellation does not retract a historical confirmation.
+Each event records an immutable historical confirmation fact, not a mutable
+execution instruction: cancelling the order later restores physical stock and
+audits the cancellation without suppressing or deleting a pending, retrying, or
+failed `order.confirmed` delivery. (`order.cancelled` outbox events are not
+emitted in the current scope.)
 
-A worker claims one due row with `FOR UPDATE SKIP LOCKED`, processes at most 20
-per tick and commits each attempt independently. This intentionally uses
+A worker claims one due row in `(next_attempt_at, id)` order with
+`FOR UPDATE SKIP LOCKED`, processes at most 20 per tick and commits each attempt
+independently. This intentionally uses
 **HTTPX MockTransport only**: no DNS, sockets, redirects, external warehouse,
 caller-supplied URL or separate service. The local receiver verifies the HMAC-SHA256
 of `timestamp + "." + raw JSON bytes` (five-minute skew), matches the signed event ID
