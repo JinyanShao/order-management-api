@@ -111,19 +111,25 @@ def product_for_item(db: Session, item: OrderItemCreate, user: User) -> Product:
     return product
 
 
+def resolve_idempotency(
+    db: Session, record: IdempotencyRecord, request_hash: str, user: User
+) -> Order:
+    if record.request_hash != request_hash:
+        raise AppError(
+            "IDEMPOTENCY_CONFLICT",
+            "Idempotency-Key was already used with another request.",
+            status_code=409,
+        )
+    return get_order(db, record.order_id, user)
+
+
 def create_order(db: Session, payload: OrderCreate, user: User, key: str) -> Order:
     request_hash = hashlib.sha256(
         json.dumps(payload.model_dump(mode="json"), sort_keys=True).encode()
     ).hexdigest()
     existing = find_idempotency_record(db, user.organization_id, user.id, key)
-    if existing:
-        if existing.request_hash != request_hash:
-            raise AppError(
-                "IDEMPOTENCY_CONFLICT",
-                "Idempotency-Key was already used with another request.",
-                status_code=409,
-            )
-        return get_order(db, existing.order_id, user)
+    if existing is not None:
+        return resolve_idempotency(db, existing, request_hash, user)
 
     customer = find_customer(db, payload.customer_id, user.organization_id)
     if customer is None:
@@ -176,8 +182,8 @@ def create_order(db: Session, payload: OrderCreate, user: User, key: str) -> Ord
     except IntegrityError:
         db.rollback()
         record = find_idempotency_record(db, user.organization_id, user.id, key)
-        if record and record.request_hash == request_hash:
-            return get_order(db, record.order_id, user)
+        if record is not None:
+            return resolve_idempotency(db, record, request_hash, user)
         raise
 
 
@@ -383,14 +389,16 @@ def update_order(db: Session, order_id: uuid.UUID, payload: OrderPatch, user: Us
     ensure_editable(db, order)
     check_version(order, payload.version)
     values = payload.model_dump(exclude_unset=True, exclude={"version"})
-    if (customer_id := values.get("customer_id")) and find_customer(
-        db, customer_id, user.organization_id
-    ) is None:
+    if (
+        "customer_id" in values
+        and find_customer(db, values["customer_id"], user.organization_id) is None
+    ):
         raise not_found("Customer")
     for field, value in values.items():
-        setattr(order, field, value.upper() if field == "currency" else value)
+        setattr(order, field, value)
     increment_version(order)
-    audit(db, user, "order", order.id, "updated", values)
+    audit_changes = payload.model_dump(mode="json", exclude_unset=True, exclude={"version"})
+    audit(db, user, "order", order.id, "updated", audit_changes)
     db.commit()
     db.refresh(order)
     return order

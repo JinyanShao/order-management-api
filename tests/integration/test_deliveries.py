@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 
 from order_api.core.config import get_settings
 from order_api.core.database import SessionLocal
-from order_api.models import MockReceipt, OrderDelivery
+from order_api.models import MockReceipt, Order, OrderDelivery, OrderStatus, Product
 from order_api.repositories.deliveries import claim_due
 from order_api.repositories.inventory import database_time
 from order_api.services import deliveries, orders, warehouse
@@ -210,3 +210,144 @@ def test_failed_maintenance_does_not_starve_delivery(client, owner, monkeypatch)
     monkeypatch.setattr(worker, "detect_stalls", broken_sweep)
     run_cycle()
     assert event_for(client, owner)["status"] == "delivered"
+
+
+def test_cancelling_confirmed_order_preserves_and_delivers_historical_confirmation_event(
+    client, owner
+):
+    draft, product = seed_order(client, owner, stock=10, quantity=3)
+    confirmed = action(client, owner, draft, "confirm").json()
+    assert confirmed["status"] == "confirmed"
+    assert (
+        client.get(f"/api/v1/products/{product['id']}", headers=owner).json()["stock_quantity"] == 7
+    )
+
+    # Cancel before worker dispatches the pending order.confirmed outbox event.
+    cancelled = action(client, owner, confirmed, "cancel").json()
+    assert cancelled["status"] == "cancelled"
+
+    pending = event_for(client, owner)
+    assert pending["status"] == "pending"
+    assert pending["event_type"] == "order.confirmed"
+    assert pending["attempts"] == []
+
+    # Historical confirmation fact is still delivered without re-deducting restored stock.
+    assert send() == 1
+    delivered = event_for(client, owner)
+    assert delivered["status"] == "delivered"
+    assert [a["status_code"] for a in delivered["attempts"]] == [202]
+
+    with SessionLocal() as db:
+        db_order = db.get(Order, uuid.UUID(draft["id"]))
+        db_product = db.get(Product, uuid.UUID(product["id"]))
+        db_event = db.scalar(select(OrderDelivery).where(OrderDelivery.order_id == db_order.id))
+        assert db_order.status == OrderStatus.cancelled
+        assert db_order.version == 3
+        assert db_product.stock_quantity == 10
+        assert db_event.payload["version"] == 2
+        assert db_event.payload["total_amount_cents"] == 3750
+        assert db_event.payload["items"] == [{"product_id": product["id"], "quantity": 3}]
+        assert db.scalar(select(func.count()).select_from(MockReceipt)) == 1
+
+
+def test_cancelling_order_during_retries_and_replay_preserves_delivery_lifecycle(
+    client, owner, monkeypatch
+):
+    # Case 1: Order cancelled while confirmation delivery is retrying after transient 503.
+    monkeypatch.setattr(get_settings(), "warehouse_mock_failures", 1)
+    first_draft, first_product = seed_order(client, owner, stock=5, quantity=2)
+    first_confirmed = action(client, owner, first_draft, "confirm").json()
+    assert send() == 1
+    assert event_for(client, owner)["status"] == "pending"
+
+    assert action(client, owner, first_confirmed, "cancel").status_code == 200
+    assert (
+        client.get(f"/api/v1/products/{first_product['id']}", headers=owner).json()[
+            "stock_quantity"
+        ]
+        == 5
+    )
+
+    force_due()
+    assert send() == 1
+    first_done = event_for(client, owner)
+    assert first_done["status"] == "delivered"
+    assert [a["status_code"] for a in first_done["attempts"]] == [503, 202]
+
+    # Case 2: Order cancelled after initial retry cycle fails; manual replay still delivers.
+    monkeypatch.setattr(get_settings(), "warehouse_mock_failures", 4)
+    second_draft, second_product = seed_order(client, owner, stock=6, quantity=1)
+    second_confirmed = action(client, owner, second_draft, "confirm").json()
+    for _ in range(4):
+        with SessionLocal() as db:
+            ev = db.scalar(
+                select(OrderDelivery).where(OrderDelivery.order_id == uuid.UUID(second_draft["id"]))
+            )
+            ev.next_attempt_at = database_time(db) - timedelta(seconds=1)
+            db.commit()
+        assert send() == 1
+
+    assert action(client, owner, second_confirmed, "cancel").status_code == 200
+    assert (
+        client.get(f"/api/v1/products/{second_product['id']}", headers=owner).json()[
+            "stock_quantity"
+        ]
+        == 6
+    )
+
+    failed_items = client.get(API + "?status=failed", headers=owner).json()["items"]
+    assert len(failed_items) == 1
+    second_event = failed_items[0]
+    assert second_event["order_id"] == second_draft["id"]
+
+    replayed = client.post(
+        f"{API}/{second_event['id']}/replay", json={"replay_count": 0}, headers=owner
+    )
+    assert replayed.status_code == 200, replayed.text
+    assert send() == 1
+
+    with SessionLocal() as db:
+        stored = db.get(OrderDelivery, uuid.UUID(second_event["id"]))
+        assert stored.status == "delivered"
+        assert stored.attempt_count == 5
+        assert stored.replay_count == 1
+        assert db.scalar(select(func.count()).select_from(MockReceipt)) == 2
+
+
+def test_due_deliveries_are_dispatched_in_next_attempt_order(client, owner):
+    first = confirm(client, owner)
+    second = confirm(client, owner)
+
+    with SessionLocal() as db:
+        now = database_time(db)
+        ev_first = db.scalar(
+            select(OrderDelivery).where(OrderDelivery.order_id == uuid.UUID(first["id"]))
+        )
+        ev_second = db.scalar(
+            select(OrderDelivery).where(OrderDelivery.order_id == uuid.UUID(second["id"]))
+        )
+        ev_second.next_attempt_at = now - timedelta(seconds=10)
+        ev_first.next_attempt_at = now - timedelta(seconds=5)
+        db.commit()
+
+    with SessionLocal() as db:
+        assert deliveries.dispatch_due(db, limit=1) == 1
+
+    with SessionLocal() as db:
+        ev_first = db.scalar(
+            select(OrderDelivery).where(OrderDelivery.order_id == uuid.UUID(first["id"]))
+        )
+        ev_second = db.scalar(
+            select(OrderDelivery).where(OrderDelivery.order_id == uuid.UUID(second["id"]))
+        )
+        assert ev_second.status == "delivered"
+        assert ev_first.status == "pending"
+
+    with SessionLocal() as db:
+        assert deliveries.dispatch_due(db, limit=1) == 1
+
+    with SessionLocal() as db:
+        ev_first = db.scalar(
+            select(OrderDelivery).where(OrderDelivery.order_id == uuid.UUID(first["id"]))
+        )
+        assert ev_first.status == "delivered"
