@@ -69,16 +69,16 @@ More detail: [Architecture](docs/ARCHITECTURE.md).
 
 | Operation | Owner | Manager | Staff | Viewer |
 |---|:---:|:---:|:---:|:---:|
-| Manage users | ✓ |  |  |  |
-| Create, update, or deactivate products | ✓ | ✓ |  |  |
-| Adjust stock | ✓ | ✓ |  |  |
-| Create or update customers | ✓ | ✓ | ✓ |  |
-| Create, patch, reserve, release, or transition orders | ✓ | ✓ | ✓ |  |
-| Claim and resolve assigned exceptions | ✓ | ✓ | ✓ |  |
-| Dismiss active exceptions | ✓ | ✓ |  |  |
-| Inspect and replay warehouse notifications | ✓ | ✓ |  |  |
-| Delete draft orders or customers | ✓ | ✓ |  |  |
-| View tenant data, availability, and audit logs | ✓ | ✓ | ✓ | ✓ |
+| Manage users | Yes |  |  |  |
+| Create, update, or deactivate products | Yes | Yes |  |  |
+| Adjust stock | Yes | Yes |  |  |
+| Create or update customers | Yes | Yes | Yes |  |
+| Create, patch, reserve, release, or transition orders | Yes | Yes | Yes |  |
+| Claim and resolve assigned exceptions | Yes | Yes | Yes |  |
+| Dismiss active exceptions | Yes | Yes |  |  |
+| Inspect and replay warehouse notifications | Yes | Yes |  |  |
+| Delete draft orders or customers | Yes | Yes |  |  |
+| View tenant data, availability, and audit logs | Yes | Yes | Yes | Yes |
 
 Owner role/deactivation updates lock active owner rows and reject changes that would leave an organization without an active owner.
 
